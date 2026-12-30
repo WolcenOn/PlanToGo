@@ -72,6 +72,19 @@ func fetchFeed(ctx context.Context, client *http.Client, source Source) (feedRes
 // Run executes one bounded refresh. A database advisory lock prevents overlapping runs.
 // Only administrator-configured feeds are read; end users cannot supply arbitrary URLs.
 func Run(ctx context.Context, db *pgxpool.Pool, logger *slog.Logger) error {
+	return run(ctx, db, logger, 0)
+}
+
+// RefreshDue refreshes only enabled sources that have not been attempted recently.
+// The due check takes place under the same advisory lock as manual refreshes.
+func RefreshDue(ctx context.Context, db *pgxpool.Pool, logger *slog.Logger, interval time.Duration) error {
+	if interval < time.Hour {
+		return errors.New("radar refresh interval must be at least one hour")
+	}
+	return run(ctx, db, logger, interval)
+}
+
+func run(ctx context.Context, db *pgxpool.Pool, logger *slog.Logger, interval time.Duration) error {
 	conn, err := db.Acquire(ctx)
 	if err != nil {
 		return err
@@ -95,7 +108,8 @@ func Run(ctx context.Context, db *pgxpool.Pool, logger *slog.Logger) error {
 	}()
 
 	rows, err := conn.Query(ctx, `SELECT id, name, feed_url, kind, requires_cultural_match, etag, last_modified
-		FROM radar_sources WHERE enabled ORDER BY id`)
+		FROM radar_sources WHERE enabled AND ($1::double precision = 0 OR last_attempt_at IS NULL
+		OR last_attempt_at <= now() - ($1::double precision * INTERVAL '1 second')) ORDER BY id`, interval.Seconds())
 	if err != nil {
 		return err
 	}
@@ -113,6 +127,9 @@ func Run(ctx context.Context, db *pgxpool.Pool, logger *slog.Logger) error {
 		return err
 	}
 	if len(sources) == 0 {
+		if interval > 0 {
+			return nil
+		}
 		return errors.New("no enabled radar sources")
 	}
 	client := newFeedClient()
