@@ -57,14 +57,21 @@ Radar Cultural añade un catálogo público de actualidad, convocatorias y publi
 3. Consulta `GET /api/v1/radar/items` y `GET /api/v1/radar/sources`. Ejemplo: `/api/v1/radar/items?q=flamenco&kind=noticia&limit=30`.
 4. Si pruebas la interfaz localmente, configura el `API_BASE_URL` de `docs/config.js` apuntando a tu API de pruebas (no a producción).
 
-El agente ejecuta una sola actualización y termina. Guarda los resultados que han tenido éxito aunque otras fuentes fallen y devuelve un código de error si hay incidencias. Las fuentes fallidas pueden revisarse en los registros y en la sección Descubrir. El catálogo conserva el título, un extracto breve, el enlace original, la procedencia y la fecha de publicación si la fuente la declara. La fecha de detección no es una fecha de celebración ni un plazo de solicitud.
+El comando manual del agente ejecuta una sola actualización y termina. Guarda los resultados que han tenido éxito aunque otras fuentes fallen y devuelve un código de error si hay incidencias. Las fuentes fallidas pueden revisarse en los registros y en la sección Descubrir. El catálogo conserva el título, un extracto breve, el enlace original, la procedencia y la fecha de publicación si la fuente la declara. La fecha de detección no es una fecha de celebración ni un plazo de solicitud.
 
-### Programar en Railway (después de validar el piloto)
+### Actualización automática en el servicio existente de Railway
 
-- Desplegar primero la API para ejecutar las migraciones, sin conectar una base de producción a la rama de pruebas.
-- Crear un servicio independiente usando el mismo Dockerfile y una referencia segura a `DATABASE_URL` de PostgreSQL, sin exponerla públicamente.
-- Configurar el comando de inicio `plantogo-radar`, sin dominio público, y el horario cron `0 */6 * * *` (UTC).
-- Ejecutar una prueba y revisar registros, estado de fuentes y consumo. No hay claves ni servicios de IA de pago requeridos.
+En el entorno `production` de Railway, el backend inicia el recolector en segundo plano tras las migraciones. Comprueba las fuentes al arrancar y cada cinco minutos; solo consulta cada fuente si no se ha intentado recientemente (intervalo predeterminado: 6 horas). El reinicio o un nuevo despliegue no repite las consultas recientes. El bloqueo en PostgreSQL evita ejecuciones simultáneas con otras réplicas o con el comando manual.
+
+No hace falta crear otro servicio ni configurar claves API. El consumo de CPU, memoria y red sigue contabilizándose en Railway. Si el servicio está apagado o suspendido, el recolector no se ejecuta hasta el próximo arranque.
+
+Variables opcionales:
+- `RADAR_AUTO_REFRESH=false`: desactivar la actualización automática. Fuera de Railway production está desactivada por defecto; `true` permite habilitarla explícitamente.
+- `RADAR_REFRESH_INTERVAL=6h`: intervalo de actualización (mínimo 1h, máximo 168h).
+
+Después del despliegue, consulta `GET /api/v1/radar/sources` para comprobar los estados y revisa la sección Descubrir. Las fuentes fallidas no impiden el inicio del backend.
+
+**Alternativa:** para una ejecución independiente incluso cuando la API está suspendida, desactiva el recolector integrado y crea un servicio Railway con el mismo Dockerfile, una referencia a `DATABASE_URL`, el comando `plantogo-radar` y cron `0 */6 * * *` (UTC).
 
 ### Fuentes iniciales
 

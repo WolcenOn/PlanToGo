@@ -3,12 +3,15 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/WolcenOn/PlanToGo/internal/database"
+	"github.com/WolcenOn/PlanToGo/internal/radar"
 )
 
 func TestRadarCatalogueIntegration(t *testing.T) {
@@ -53,5 +56,43 @@ func TestRadarCatalogueIntegration(t *testing.T) {
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/radar/items?limit=1000", nil))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("invalid limit status %d", rec.Code)
+	}
+}
+
+func TestRadarRefreshDueIntegration(t *testing.T) {
+	dsn := os.Getenv("RADAR_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("RADAR_TEST_DATABASE_URL is not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	db, err := database.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := database.Migrate(ctx, db, "../../migrations"); err != nil {
+		t.Fatal(err)
+	}
+	// The integration DB is disposable. Mark existing sources recently attempted
+	// so the test never contacts public feeds.
+	if _, err := db.Exec(ctx, "UPDATE radar_sources SET last_attempt_at=now()"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO radar_sources (id, name, feed_url, region, kind)
+		VALUES ('radar-scheduler-ci', 'Scheduler CI', 'http://example.invalid/feed', 'Andalucía', 'noticia')`); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Exec(context.Background(), "DELETE FROM radar_sources WHERE id='radar-scheduler-ci'")
+	// The deliberately non-HTTPS source is rejected locally, without network IO.
+	if err := radar.RefreshDue(ctx, db, slog.Default(), 6*time.Hour); err == nil {
+		t.Fatal("expected first due attempt to report a source failure")
+	}
+	var attempted bool
+	if err := db.QueryRow(ctx, "SELECT last_attempt_at IS NOT NULL AND last_error IS NOT NULL FROM radar_sources WHERE id='radar-scheduler-ci'").Scan(&attempted); err != nil || !attempted {
+		t.Fatalf("expected failure to be recorded: attempted=%v err=%v", attempted, err)
+	}
+	if err := radar.RefreshDue(ctx, db, slog.Default(), 6*time.Hour); err != nil {
+		t.Fatalf("recent attempts should be skipped after restart: %v", err)
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/WolcenOn/PlanToGo/internal/config"
 	"github.com/WolcenOn/PlanToGo/internal/database"
 	"github.com/WolcenOn/PlanToGo/internal/handlers"
+	"github.com/WolcenOn/PlanToGo/internal/radar"
 )
 
 func appHandler(api http.Handler) http.Handler {
@@ -73,10 +74,30 @@ func main() {
 			os.Exit(1)
 		}
 	}()
+	var radarDone chan struct{}
+	enabled, interval, err := radar.ScheduleConfig()
+	if err != nil {
+		logger.Warn("radar automatic refresh disabled due to configuration", "error", err)
+	} else if enabled {
+		radarDone = make(chan struct{})
+		go func() {
+			defer close(radarDone)
+			radar.Schedule(ctx, db, logger, interval)
+		}()
+	} else {
+		logger.Info("radar automatic refresh disabled")
+	}
 	<-ctx.Done()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		logger.Error("graceful shutdown failed", "error", err)
+	}
+	if radarDone != nil {
+		select {
+		case <-radarDone:
+		case <-shutdownCtx.Done():
+			logger.Warn("radar shutdown exceeded grace period")
+		}
 	}
 }
