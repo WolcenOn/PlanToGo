@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="./recurrence-pages.css?v=14">
   <link rel="stylesheet" href="./visibility-fix.css?v=38">
   <link rel="stylesheet" href="./trip-range-picker.css?v=43">
+  <link rel="stylesheet" href="./radar.css?v=1">
 </head>
 <body>
   <div class="app-shell">
@@ -25,6 +26,7 @@
         <button type="button" class="nav-item" data-scroll="plans-section">Planes</button>
         <button type="button" class="nav-item" data-scroll="groups-section">Grupos</button>
         <button type="button" class="nav-item" data-scroll="calendar-section">Calendario</button>
+        <button type="button" class="nav-item" data-scroll="radar-section">Descubrir</button>
       </nav>
       <div class="legend-card"><strong>Leyenda</strong><span><i class="legend-dot own"></i>Plan propio</span><span><i class="legend-dot friend"></i>Plan de amigos</span><span><i class="legend-pill fixed"></i>Fecha fija</span><span><i class="legend-pill flexible"></i>En votación</span></div>
     </aside>
@@ -39,6 +41,19 @@
           <section id="groups-section" class="section-block"><div class="section-heading"><div><p class="eyebrow">Tu gente</p><h2>Grupos</h2></div><button id="new-group-button" class="secondary-button" type="button">+ Crear grupo</button></div><div id="groups-list" class="groups-grid"></div><p id="groups-empty" class="empty-state" hidden>Todavía no perteneces a ningún grupo.</p></section>
           <section id="calendar-section" class="section-block calendar-card"><div class="calendar-toolbar"><div><p class="eyebrow">Vista temporal</p><h2 id="calendar-title">Calendario</h2></div><div class="calendar-actions"><button type="button" id="calendar-prev" class="icon-button" aria-label="Periodo anterior">←</button><button type="button" id="calendar-today" class="secondary-button">Hoy</button><button type="button" id="calendar-next" class="icon-button" aria-label="Periodo siguiente">→</button><div class="view-switch" role="group" aria-label="Vista del calendario"><button type="button" class="view-button active" data-view="month">Mes</button><button type="button" class="view-button" data-view="week">Semana</button><button type="button" class="view-button" data-view="day">Día</button></div></div></div><div id="calendar" class="calendar"></div></section>
         </div>
+        <section id="radar-section" class="section-block" aria-labelledby="radar-title">
+          <div class="section-heading"><div><p class="eyebrow">Radar Cultural</p><h2 id="radar-title">Descubrir cultura</h2><p class="radar-heading-copy">Noticias, convocatorias y publicaciones oficiales de fuentes culturales. Consulta la fuente original para confirmar los detalles.</p></div></div>
+          <form id="radar-search" role="search">
+            <label>Buscar<input name="q" maxlength="160" placeholder="Museos, flamenco, ayudas culturales..."></label>
+            <label>Ámbito<select name="region"><option value="">Todos</option><option value="Andalucía">Andalucía</option><option value="España">España</option></select></label>
+            <label>Tipo<select name="kind"><option value="">Todos</option><option value="noticia">Noticias</option><option value="convocatoria">Convocatorias</option><option value="normativa">Publicaciones oficiales</option></select></label>
+            <button type="submit" class="primary-button">Buscar</button>
+          </form>
+          <p id="radar-status" role="status" aria-live="polite">Cargando catálogo cuando abras esta sección.</p>
+          <div id="radar-results"></div>
+          <button type="button" id="radar-more" class="secondary-button" hidden>Ver más resultados</button>
+          <details><summary>Estado de las fuentes</summary><p id="radar-source-status">Pendiente de consulta.</p><ul id="radar-source-list"></ul></details>
+        </section>
       </section>
       <section id="plan-view" class="public-plan card" hidden><a href="./">← Volver al dashboard</a><p class="eyebrow">Plan compartido</p><h2 id="plan-title"></h2><p id="plan-description"></p><div id="plan-meta" class="public-meta"><p><strong>Fecha:</strong> <span id="plan-date"></span></p><p><strong>Lugar:</strong> <span id="plan-location"></span></p><p><strong>Dirección:</strong> <span id="plan-address"></span></p></div><div id="participants-panel" class="participants-panel"></div><form id="vote-form" class="vote-panel" hidden><div class="section-heading"><div><p class="eyebrow">Disponibilidad</p><h3>¿Qué fechas te vienen bien?</h3></div></div><label>Tu nombre<input name="guest_name" required maxlength="100" placeholder="Escribe tu nombre"></label><div id="date-options" class="date-options"></div><p id="vote-status" class="status" role="status"></p><button class="primary-button" type="submit">Guardar disponibilidad</button></form></section>
     </main>
@@ -53,5 +68,6 @@
   <dialog id="group-detail-dialog" class="dialog"><form id="group-detail-form"><div class="dialog-heading"><div><p class="eyebrow">Ficha del grupo</p><h2 id="group-detail-title">Grupo</h2></div><button id="close-group-detail" class="icon-button" type="button" aria-label="Cerrar">×</button></div><div class="form-grid"><label class="full-width">Nombre<input name="name" required maxlength="120"></label><label class="full-width">Descripción<textarea name="description" rows="3"></textarea></label></div><p id="group-detail-meta"></p><section class="group-members-section" aria-labelledby="group-members-title"><div class="section-heading"><div><p class="eyebrow">Integrantes</p><h3 id="group-members-title">Miembros del grupo</h3></div></div><div id="group-members-list" class="group-members-list"></div><p id="group-members-empty" class="empty-state">No hay miembros disponibles.</p></section><p id="group-detail-status" class="status" role="status"></p><div id="group-admin-actions" class="dialog-actions"><button id="delete-group" class="danger-button" type="button">Eliminar grupo</button><button class="primary-button" type="submit">Guardar cambios</button></div></form></dialog>
 
   <script src="./config.js?v=12"></script><script src="./app.js?v=12" defer></script><script src="./dashboard-stability.js?v=38" defer></script><script src="./smart-modes.js?v=43" defer></script><script src="./plan-detail.js?v=12" defer></script><script src="./groups.js?v=12" defer></script><script src="./group-management.js?v=31" defer></script><script src="./recurrence-form-fix.js?v=18" defer></script><script src="./recurrence-editor-fix.js?v=15" defer></script><script src="./event-sharing.js?v=24" defer></script><script src="./group-invitations.js?v=24" defer></script><script src="./fixed-date-submit-fix.js?v=25" defer></script><script src="./pwa-install.js?v=31" defer></script>
+  <script src="./radar.js?v=1" defer></script>
 </body>
 </html>
