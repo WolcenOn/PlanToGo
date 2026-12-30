@@ -32,13 +32,44 @@ type radarItemResponse struct {
 	PublishedAt *time.Time `json:"published_at"`
 	FirstSeenAt time.Time  `json:"first_seen_at"`
 	LastSeenAt  time.Time  `json:"last_seen_at"`
+	StartDate   *string    `json:"event_start"`
+	EndDate     *string    `json:"event_end"`
+	Category    string     `json:"category"`
+	Venue       string     `json:"venue"`
+	Schedule    string     `json:"schedule"`
 }
 
 func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	q := strings.TrimSpace(query.Get("q"))
 	kind := query.Get("kind")
+	if kind == "" {
+		kind = "evento"
+	}
 	region := query.Get("region")
+	province := query.Get("province")
+	category := query.Get("category")
+	days := 0
+	if raw := query.Get("days"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || (n != 7 && n != 30 && n != 90) {
+			writeError(w, http.StatusBadRequest, "invalid days filter")
+			return
+		}
+		days = n
+	}
+	switch province {
+	case "", "Almería", "Cádiz", "Córdoba", "Granada", "Huelva", "Jaén", "Málaga", "Sevilla":
+	default:
+		writeError(w, http.StatusBadRequest, "invalid province")
+		return
+	}
+	switch category {
+	case "", "concierto", "festival", "monologo", "teatro", "cine", "flamenco", "espectaculo":
+	default:
+		writeError(w, http.StatusBadRequest, "invalid event category")
+		return
+	}
 	limit, offset := 30, 0
 	if v := query.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
@@ -62,13 +93,24 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := api.db.Query(r.Context(), `SELECT i.id::text, i.url, i.title, i.summary, i.kind,
-		s.name, s.region, s.province, i.published_at, i.first_seen_at, i.last_seen_at
+		s.name, s.region, s.province, i.published_at, i.first_seen_at, i.last_seen_at,
+		i.event_start::text, i.event_end::text, i.category, i.venue, i.schedule
 		FROM radar_items i JOIN radar_sources s ON s.id=i.source_id
-		WHERE s.enabled AND ($1 = '' OR i.search_vector @@ websearch_to_tsquery('spanish', $1))
-		AND ($2 = '' OR i.kind=$2) AND ($3 = '' OR s.region=$3)
-		ORDER BY CASE WHEN $1 = '' THEN 0 ELSE ts_rank(i.search_vector, websearch_to_tsquery('spanish', $1)) END DESC,
+		WHERE s.enabled AND ($1 = '' OR (i.search_vector || to_tsvector('spanish', i.venue) || to_tsvector('spanish', i.category)) @@ websearch_to_tsquery('spanish', $1))
+		AND i.kind=$2 AND ($3 = '' OR s.region=$3)
+		AND ($6 = '' OR s.province=$6)
+		AND (i.kind <> 'evento' OR (
+			i.event_start IS NOT NULL AND COALESCE(i.event_end, i.event_start) >= (now() AT TIME ZONE 'Europe/Madrid')::date
+			AND i.last_seen_at >= now() - INTERVAL '7 days'
+			AND ($7 = '' OR i.category=$7)
+			AND ($8::int = 0 OR i.event_start <= (now() AT TIME ZONE 'Europe/Madrid')::date + $8::int - 1)
+		))
+		AND (i.kind = 'evento' OR i.published_at >= now() - INTERVAL '60 days')
+		ORDER BY CASE WHEN i.kind='evento' THEN GREATEST(i.event_start, (now() AT TIME ZONE 'Europe/Madrid')::date) END ASC NULLS LAST,
+		CASE WHEN i.kind='evento' AND i.category='espectaculo' THEN 1 ELSE 0 END,
+		CASE WHEN $1 = '' THEN 0 ELSE ts_rank(i.search_vector, websearch_to_tsquery('spanish', $1)) END DESC,
 		COALESCE(i.published_at, i.first_seen_at) DESC, i.id DESC
-		LIMIT $4 OFFSET $5`, q, kind, region, limit+1, offset)
+		LIMIT $4 OFFSET $5`, q, kind, region, limit+1, offset, province, category, days)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not search radar catalogue")
 		return
@@ -78,7 +120,8 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var item radarItemResponse
 		if err := rows.Scan(&item.ID, &item.URL, &item.Title, &item.Summary, &item.Kind, &item.Source,
-			&item.Region, &item.Province, &item.PublishedAt, &item.FirstSeenAt, &item.LastSeenAt); err != nil {
+			&item.Region, &item.Province, &item.PublishedAt, &item.FirstSeenAt, &item.LastSeenAt,
+			&item.StartDate, &item.EndDate, &item.Category, &item.Venue, &item.Schedule); err != nil {
 			writeError(w, http.StatusInternalServerError, "could not read radar catalogue")
 			return
 		}

@@ -28,8 +28,8 @@ func TestRadarCatalogueIntegration(t *testing.T) {
 	if err := database.Migrate(ctx, db, "../../migrations"); err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.Exec(ctx, `INSERT INTO radar_items (source_id, url, title, summary, kind) VALUES
-		('cadiz-arte','https://example.org/radar-ci-test','Exposición de pintura','Una muestra artística','noticia')
+	_, err = db.Exec(ctx, `INSERT INTO radar_items (source_id, url, title, summary, kind, published_at) VALUES
+		('cadiz-arte','https://example.org/radar-ci-test','Exposición de pintura','Una muestra artística','noticia',now())
 		ON CONFLICT (url) DO NOTHING`)
 	if err != nil {
 		t.Fatal(err)
@@ -94,5 +94,41 @@ func TestRadarRefreshDueIntegration(t *testing.T) {
 	}
 	if err := radar.RefreshDue(ctx, db, slog.Default(), 6*time.Hour); err != nil {
 		t.Fatalf("recent attempts should be skipped after restart: %v", err)
+	}
+}
+
+func TestRadarUpcomingEventsIntegration(t *testing.T) {
+	dsn := os.Getenv("RADAR_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("RADAR_TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	db, err := database.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := database.Migrate(ctx, db, "../../migrations"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(ctx, `INSERT INTO radar_items (source_id, url, title, kind, event_start, event_end, category, venue)
+		VALUES ('agenda-espectaculos-sevilla','https://example.org/radar-ci-upcoming','Concierto de prueba','evento',CURRENT_DATE+2,CURRENT_DATE+2,'concierto','Teatro de prueba'),
+		('agenda-espectaculos-sevilla','https://example.org/radar-ci-expired','Concierto pasado','evento',CURRENT_DATE-3,CURRENT_DATE-2,'concierto','Teatro de prueba'),
+		('agenda-espectaculos-sevilla','https://example.org/radar-ci-undated','Concierto sin fecha','evento',NULL,NULL,'concierto','Teatro de prueba')
+		ON CONFLICT (url) DO NOTHING`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Exec(ctx, "DELETE FROM radar_items WHERE url LIKE 'https://example.org/radar-ci-%'")
+	rec := httptest.NewRecorder()
+	NewRadarRouter(db, nil).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/radar/items?province=Sevilla&category=concierto&days=7", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("search status %d: %s", rec.Code, rec.Body.String())
+	}
+	var response struct {
+		Items []radarItemResponse `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil || len(response.Items) != 1 || response.Items[0].URL != "https://example.org/radar-ci-upcoming" || response.Items[0].StartDate == nil {
+		t.Fatalf("unexpected upcoming events: %v, %s", err, rec.Body.String())
 	}
 }

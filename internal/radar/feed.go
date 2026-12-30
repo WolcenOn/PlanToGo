@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -23,6 +24,11 @@ type Item struct {
 	Title       string
 	Summary     string
 	PublishedAt *time.Time
+	StartDate   *string
+	EndDate     *string
+	Category    string
+	Venue       string
+	Schedule    string
 }
 
 type feedDocument struct {
@@ -204,9 +210,15 @@ var culturalTerms = []string{
 }
 
 func culturalMatch(title string) bool {
-	title = strings.ToLower(title)
+	words := strings.FieldsFunc(strings.ToLower(title), func(r rune) bool { return !unicode.IsLetter(r) })
+	normalized := " " + strings.Join(words, " ") + " "
 	for _, term := range culturalTerms {
-		if strings.Contains(title, term) {
+		if strings.Contains(normalized, " "+term+" ") || strings.Contains(normalized, " "+term+"s ") || strings.Contains(normalized, " "+term+"es ") {
+			return true
+		}
+	}
+	for _, word := range words {
+		if strings.HasPrefix(word, "cinematograf") || strings.HasPrefix(word, "cinematógraf") {
 			return true
 		}
 	}

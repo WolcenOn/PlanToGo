@@ -52,7 +52,7 @@ func TestCulturalMatch(t *testing.T) {
 	if !culturalMatch("Becas para artes escénicas") || !culturalMatch("Premios de música") {
 		t.Fatal("culture title should match")
 	}
-	if culturalMatch("Obras en carreteras y hospitales") {
+	if culturalMatch("Obras en carreteras y hospitales") || culturalMatch("Resolución de la Consejería de Agricultura sobre infraestructuras del agua") {
 		t.Fatal("unrelated title must not match")
 	}
 }

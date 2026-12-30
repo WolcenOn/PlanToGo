@@ -43,3 +43,9 @@ jobs:
         run: go test ./...
       - name: Build API
         run: go build ./cmd/api ./cmd/radar
+
+      - name: Smoke test public agenda (external, non-blocking)
+        continue-on-error: true
+        env:
+          RADAR_TEST_LIVE_AGENDA: '1'
+        run: go test ./internal/radar -run '^TestLiveOfficialAgenda$' -v -count=1
