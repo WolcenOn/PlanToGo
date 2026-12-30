@@ -21,6 +21,8 @@ type Source struct {
 	RequiresCulturalMatch bool
 	ETag                  string
 	LastModified          string
+	Adapter               string
+	EventTopic            string
 }
 
 type feedResult struct {
@@ -107,7 +109,7 @@ func run(ctx context.Context, db *pgxpool.Pool, logger *slog.Logger, interval ti
 		}
 	}()
 
-	rows, err := conn.Query(ctx, `SELECT id, name, feed_url, kind, requires_cultural_match, etag, last_modified
+	rows, err := conn.Query(ctx, `SELECT id, name, feed_url, kind, requires_cultural_match, etag, last_modified, adapter, event_topic
 		FROM radar_sources WHERE enabled AND ($1::double precision = 0 OR last_attempt_at IS NULL
 		OR last_attempt_at <= now() - ($1::double precision * INTERVAL '1 second')) ORDER BY id`, interval.Seconds())
 	if err != nil {
@@ -116,7 +118,7 @@ func run(ctx context.Context, db *pgxpool.Pool, logger *slog.Logger, interval ti
 	var sources []Source
 	for rows.Next() {
 		var s Source
-		if err := rows.Scan(&s.ID, &s.Name, &s.FeedURL, &s.Kind, &s.RequiresCulturalMatch, &s.ETag, &s.LastModified); err != nil {
+		if err := rows.Scan(&s.ID, &s.Name, &s.FeedURL, &s.Kind, &s.RequiresCulturalMatch, &s.ETag, &s.LastModified, &s.Adapter, &s.EventTopic); err != nil {
 			rows.Close()
 			return err
 		}
@@ -159,7 +161,13 @@ func run(ctx context.Context, db *pgxpool.Pool, logger *slog.Logger, interval ti
 }
 
 func syncSource(ctx context.Context, conn *pgxpool.Conn, client *http.Client, source Source) (int, error) {
-	result, err := fetchFeed(ctx, client, source)
+	var result feedResult
+	var err error
+	if source.Adapter == "agenda" {
+		result, err = fetchAgenda(ctx, client, source)
+	} else {
+		result, err = fetchFeed(ctx, client, source)
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -181,12 +189,14 @@ func syncSource(ctx context.Context, conn *pgxpool.Conn, client *http.Client, so
 		if kind == "normativa" && (strings.Contains(strings.ToLower(item.Title), "subvenciones") || strings.Contains(strings.ToLower(item.Title), "convocatoria")) {
 			kind = "convocatoria"
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO radar_items (source_id, url, title, summary, kind, published_at)
-			VALUES ($1,$2,$3,$4,$5,$6)
+		_, err := tx.Exec(ctx, `INSERT INTO radar_items (source_id, url, title, summary, kind, published_at, event_start, event_end, category, venue, schedule)
+			VALUES ($1,$2,$3,$4,$5,$6,$7::text::date,$8::text::date,$9,$10,$11)
 			ON CONFLICT (url) DO UPDATE SET
 				title=EXCLUDED.title, summary=EXCLUDED.summary, kind=EXCLUDED.kind,
-				published_at=COALESCE(EXCLUDED.published_at, radar_items.published_at), last_seen_at=now()
-			WHERE radar_items.source_id=EXCLUDED.source_id`, source.ID, item.URL, item.Title, item.Summary, kind, item.PublishedAt)
+				published_at=COALESCE(EXCLUDED.published_at, radar_items.published_at), last_seen_at=now(),
+				event_start=EXCLUDED.event_start, event_end=EXCLUDED.event_end, category=EXCLUDED.category,
+				venue=EXCLUDED.venue, schedule=EXCLUDED.schedule
+			WHERE radar_items.source_id=EXCLUDED.source_id`, source.ID, item.URL, item.Title, item.Summary, kind, item.PublishedAt, item.StartDate, item.EndDate, item.Category, item.Venue, item.Schedule)
 		if err != nil {
 			return 0, err
 		}

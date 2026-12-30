@@ -1,7 +1,7 @@
 #radar-section{margin-top:2rem;padding:clamp(1rem,3vw,1.75rem);background:#fff;border:1px solid #dbe3ee;border-radius:1.25rem;scroll-margin-top:1rem}
 #radar-section .section-heading{align-items:flex-start}
 #radar-section .radar-heading-copy{margin:.5rem 0;color:#475569;max-width:65ch;line-height:1.5}
-#radar-search{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) auto;gap:.8rem;align-items:end;margin:1.25rem 0}
+#radar-search{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.8rem;align-items:end;margin:1.25rem 0}
 #radar-search label{display:grid;gap:.35rem;font-size:.86rem;font-weight:700;color:#334155}
 #radar-search input,#radar-search select{width:100%;min-width:0;border:1px solid #cbd5e1;border-radius:.75rem;padding:.75rem;background:#fff;color:#172033;min-height:44px;font:inherit}
 #radar-status,#radar-source-status{font-size:.875rem;color:#64748b;margin:.5rem 0 1rem}
@@ -21,3 +21,7 @@
 #radar-source-list{padding-left:1.2rem;line-height:1.6}
 @media(max-width:850px){#radar-search{grid-template-columns:1fr 1fr}#radar-search label:first-child{grid-column:1/-1}#radar-search button{grid-column:1/-1}}
 @media(max-width:480px){#radar-search{grid-template-columns:1fr}.radar-item{padding:.85rem}}
+
+#radar-search label[hidden]{display:none}
+.radar-event-date{font-weight:750;color:#1d4ed8;font-size:1rem}
+.radar-venue{color:#334155;font-size:.92rem;font-weight:600}

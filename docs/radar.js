@@ -8,6 +8,10 @@
   const sourceStatus = section.querySelector("#radar-source-status");
   const sourceList = section.querySelector("#radar-source-list");
   const labels = {noticia: "Noticia", convocatoria: "Convocatoria", normativa: "Publicación oficial", evento: "Evento"};
+  const categories = {concierto: "Concierto", festival: "Festival", monologo: "Humor y monólogos", teatro: "Teatro y artes escénicas", cine: "Cine", flamenco: "Flamenco", espectaculo: "Espectáculo"};
+  const kindSelect = form.elements.kind;
+  const eventFilters = [...form.querySelectorAll("[data-event-filter]")];
+  const toggleEventFilters = () => eventFilters.forEach(label => { label.hidden = kindSelect.value !== "evento"; label.querySelector("select").disabled = label.hidden; });
   const limit = 30;
   let offset = 0;
   let sequence = 0;
@@ -38,14 +42,25 @@
   function renderItem(item) {
     const card = element("article", "radar-item");
     const badges = element("div", "radar-tags");
-    badges.append(element("span", "radar-tag", labels[item.kind] || "Cultura"), element("span", "radar-region", item.province || item.region));
+    badges.append(element("span", "radar-tag", (item.kind === "evento" && categories[item.category]) || labels[item.kind] || "Cultura"), element("span", "radar-region", item.province || item.region));
     const title = element("h3", "", item.title || "Sin título");
     const details = [item.source, date(item.published_at) ? "Publicado: " + date(item.published_at) : "Detectado: " + (date(item.first_seen_at) || "sin fecha")].filter(Boolean).join(" · ");
-    card.append(badges, title, element("p", "radar-meta", details));
+    card.append(badges, title);
+    if (item.kind === "evento") {
+      const start = date(item.event_start);
+      const end = date(item.event_end);
+      const range = start && end && start !== end ? start + " – " + end : start;
+      if (range) card.append(element("p", "radar-event-date", range));
+      if (item.venue) card.append(element("p", "radar-venue", item.venue));
+      if (item.schedule) card.append(element("p", "radar-meta", item.schedule));
+      card.append(element("p", "radar-meta", "Fuente: " + item.source));
+    } else {
+      card.append(element("p", "radar-meta", details));
+    }
     if (item.summary) card.append(element("p", "radar-summary", item.summary));
     const url = safeLink(item.url);
     if (url) {
-      const link = element("a", "secondary-button radar-link", "Ver fuente original ↗");
+      const link = element("a", "secondary-button radar-link", item.kind === "evento" ? "Ver programa y entradas ↗" : "Ver fuente original ↗");
       link.href = url;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
@@ -96,13 +111,15 @@
       for (const item of items) results.append(renderItem(item));
       offset += items.length;
       more.hidden = !data.has_more;
-      status.textContent = offset ? offset + " resultados mostrados." : "No se han encontrado contenidos. Prueba otros filtros o espera a la primera actualización.";
+      status.textContent = offset ? offset + " resultados mostrados." : (filters.get("kind") === "evento" ? "No hay próximos planes con estos filtros. Prueba otra provincia, categoría o plazo; el catálogo se actualiza automáticamente." : "No hay publicaciones recientes con estos filtros.");
     } catch (error) {
       if (error.name === "AbortError" || requestId !== sequence) return;
       status.textContent = "El catálogo cultural no está disponible. Inténtalo más tarde.";
     }
   }
 
+  toggleEventFilters();
+  kindSelect.addEventListener("change", () => { toggleEventFilters(); loadItems(true); });
   form.addEventListener("submit", event => {
     event.preventDefault();
     loadItems(true);
