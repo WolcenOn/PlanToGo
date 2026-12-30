@@ -43,44 +43,18 @@ Los identificadores internos de planes y grupos no actúan como credenciales. El
 Bootstrap inicial del MVP en desarrollo.
 
 
-## Radar Cultural (piloto)
+## Descubrir planes de ocio
 
-Radar Cultural añade un catálogo público de actualidad, convocatorias y publicaciones oficiales a la sección **Descubrir**. La primera versión no utiliza una API de IA ni genera fechas de eventos.
+La sección Descubrir consulta exclusivamente eventos y actividades presenciales con fecha de celebración y ubicación: conciertos, festivales, monólogos, teatro, cine, flamenco, exposiciones, fiestas y actividades familiares. Las antiguas noticias, convocatorias y publicaciones oficiales se conservan en PostgreSQL, pero no se actualizan ni se devuelven en el catálogo de ocio.
 
-### Ejecutar una actualización
+### Fuentes y actualización automática
 
-1. Arranca la API con la base de datos configurada; aplica automáticamente la migración `000010_radar_cultural`.
-2. En otro proceso, con la misma variable `DATABASE_URL`, ejecuta:
-   ```bash
-   go run ./cmd/radar
-   ```
-3. Consulta `GET /api/v1/radar/items` y `GET /api/v1/radar/sources`. Ejemplo: `/api/v1/radar/items?q=flamenco&kind=noticia&limit=30`.
-4. Si pruebas la interfaz localmente, configura el `API_BASE_URL` de `docs/config.js` apuntando a tu API de pruebas (no a producción).
+La [Agenda Cultural de Andalucía](https://www.juntadeandalucia.es/aaiicc/agendaculturaldeandalucia/actividades) se consulta por provincia y temática (espectáculos, cine, flamenco, exposiciones, fiestas y actividades infantiles y juveniles): 48 consultas configuradas, hasta cinco páginas de espectáculos y tres en las demás temáticas por consulta. Solo se extraen hechos publicados: título, fechas, recinto, horario y enlace. Gastronomía, mercadillos y subgéneros se clasifican cuando aparecen términos explícitos en el título o cartel. La cobertura no equivale a todas las carteleras comerciales.
 
-El comando manual del agente ejecuta una sola actualización y termina. Guarda los resultados que han tenido éxito aunque otras fuentes fallen y devuelve un código de error si hay incidencias. Las fuentes fallidas pueden revisarse en los registros y en la sección Descubrir. El catálogo conserva el título, un extracto breve, el enlace original, la procedencia y la fecha de publicación si la fuente la declara. La fecha de detección no es una fecha de celebración ni un plazo de solicitud.
+La aplicación ejecuta las migraciones al arrancar (incluidas `000011` y `000012`). En Railway production el recolector integrado comprueba fuentes inmediatamente y cada cinco minutos; refresca las que no se han intentado en las últimas seis horas. El bloqueo en PostgreSQL evita duplicar ejecuciones. No requiere APIs de pago. Si Railway está suspendido, se reanuda al arrancar.
 
-### Actualización automática en el servicio existente de Railway
+Variables opcionales: `RADAR_AUTO_REFRESH=true` para habilitar explícitamente, `RADAR_AUTO_REFRESH=false` para desactivar; `RADAR_REFRESH_INTERVAL=6h` (de 1h a 168h). Para una consulta manual, `go run ./cmd/radar` con la misma `DATABASE_URL` (o `plantogo-radar` en el contenedor).
 
-En el entorno `production` de Railway, el backend inicia el recolector en segundo plano tras las migraciones. Comprueba las fuentes al arrancar y cada cinco minutos; solo consulta cada fuente si no se ha intentado recientemente (intervalo predeterminado: 6 horas). El reinicio o un nuevo despliegue no repite las consultas recientes. El bloqueo en PostgreSQL evita ejecuciones simultáneas con otras réplicas o con el comando manual.
+### Comprobar un despliegue
 
-No hace falta crear otro servicio ni configurar claves API. El consumo de CPU, memoria y red sigue contabilizándose en Railway. Si el servicio está apagado o suspendido, el recolector no se ejecuta hasta el próximo arranque.
-
-Variables opcionales:
-- `RADAR_AUTO_REFRESH=false`: desactivar la actualización automática. Fuera de Railway production está desactivada por defecto; `true` permite habilitarla explícitamente.
-- `RADAR_REFRESH_INTERVAL=6h`: intervalo de actualización (mínimo 1h, máximo 168h).
-
-Después del despliegue, consulta `GET /api/v1/radar/sources` para comprobar los estados y revisa la sección Descubrir. Las fuentes fallidas no impiden el inicio del backend.
-
-**Alternativa:** para una ejecución independiente incluso cuando la API está suspendida, desactiva el recolector integrado y crea un servicio Railway con el mismo Dockerfile, una referencia a `DATABASE_URL`, el comando `plantogo-radar` y cron `0 */6 * * *` (UTC).
-
-### Fuentes iniciales
-
-Diez canales RSS y Atom, no diez portales independientes: Junta de Andalucía (noticias y BOJA), BOE (ayudas, becas, premios y legislación cultural) y Cádiz Cultura (arte, música, cine y flamenco). Sus directorios publicados son:
-
-- [Junta de Andalucía](https://www.juntadeandalucia.es/informacion/fuentesweb.html)
-- [BOE](https://www.boe.es/rss/index.php?lang=es)
-- [Cádiz Cultura](https://cadizcultura.com/rss-feeds)
-
-La conectividad real, los permisos de reutilización y la cobertura deben validarse antes de activar la recogida periódica. Las fuentes se pueden desactivar mediante `radar_sources.enabled`. El piloto filtra canales generales por términos culturales en el título; puede omitir contenidos y no verifica fechas o vigencia de convocatorias. La deduplicación se basa en URL canónica, no en equivalencia semántica entre publicaciones.
-
-La agenda de actividades (fechas y ubicaciones verificadas), conversión a planes, cobertura municipal y clasificación con IA se añadirán en etapas posteriores.
+Después de un merge, verifica que GitHub Pages publique `main` / `docs` y Railway despliegue el mismo commit. Abre `GET /api/v1/radar/items?kind=evento&limit=3` en el backend: debe contener `catalogue_version: 3` y solo eventos. `GET /api/v1/radar/sources` informa del estado de las fuentes. La web actualizada no mostrará artículos si el backend conserva una versión antigua. Recarga la PWA tras el despliegue; no hace falta borrar datos de usuario. Los eventos se muestran solo si tienen fecha y lugar válidos, no han finalizado y fueron vistos durante los últimos siete días. Si la fuente falla o el primer refresco está pendiente, se mostrará un catálogo vacío, no contenidos antiguos.

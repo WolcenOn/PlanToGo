@@ -110,8 +110,9 @@ func run(ctx context.Context, db *pgxpool.Pool, logger *slog.Logger, interval ti
 	}()
 
 	rows, err := conn.Query(ctx, `SELECT id, name, feed_url, kind, requires_cultural_match, etag, last_modified, adapter, event_topic
-		FROM radar_sources WHERE enabled AND ($1::double precision = 0 OR last_attempt_at IS NULL
-		OR last_attempt_at <= now() - ($1::double precision * INTERVAL '1 second')) ORDER BY id`, interval.Seconds())
+		FROM radar_sources WHERE enabled AND kind='evento' AND ($1::double precision = 0 OR last_attempt_at IS NULL
+		OR last_attempt_at <= now() - ($1::double precision * INTERVAL '1 second'))
+		ORDER BY last_attempt_at NULLS FIRST, CASE WHEN event_topic='espectaculos' THEN 0 WHEN event_topic='cine' THEN 1 ELSE 2 END, id`, interval.Seconds())
 	if err != nil {
 		return err
 	}
