@@ -11,6 +11,22 @@ permissions:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: radar_test
+          POSTGRES_PASSWORD: radar_test
+          POSTGRES_DB: radar_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U radar_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      RADAR_TEST_DATABASE_URL: postgres://radar_test:radar_test@localhost:5432/radar_test?sslmode=disable
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -18,10 +34,12 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Check formatting
-        run: test -z "$(gofmt -l cmd internal)"
+        run: |
+          gofmt -d cmd internal
+          test -z "$(gofmt -l cmd internal)"
       - name: Resolve dependencies
         run: go mod tidy
       - name: Run tests
         run: go test ./...
       - name: Build API
-        run: go build ./cmd/api
+        run: go build ./cmd/api ./cmd/radar

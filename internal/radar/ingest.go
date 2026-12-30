@@ -1,0 +1,185 @@
+package radar
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type Source struct {
+	ID                    string
+	Name                  string
+	FeedURL               string
+	Kind                  string
+	RequiresCulturalMatch bool
+	ETag                  string
+	LastModified          string
+}
+
+type feedResult struct {
+	items        []Item
+	etag         string
+	lastModified string
+	unchanged    bool
+}
+
+func fetchFeed(ctx context.Context, client *http.Client, source Source) (feedResult, error) {
+	u, err := url.Parse(source.FeedURL)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
+		return feedResult{}, errors.New("invalid or non-HTTPS feed URL")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, source.FeedURL, nil)
+	if err != nil {
+		return feedResult{}, err
+	}
+	req.Header.Set("User-Agent", "PlanToGo-Radar/0.1 (+https://github.com/WolcenOn/PlanToGo)")
+	req.Header.Set("Accept", "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.1")
+	if source.ETag != "" {
+		req.Header.Set("If-None-Match", source.ETag)
+	}
+	if source.LastModified != "" {
+		req.Header.Set("If-Modified-Since", source.LastModified)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return feedResult{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotModified {
+		return feedResult{unchanged: true}, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return feedResult{}, fmt.Errorf("feed returned HTTP %d", resp.StatusCode)
+	}
+	items, err := parseFeed(resp.Body, resp.Request.URL)
+	if err != nil {
+		return feedResult{}, err
+	}
+	return feedResult{
+		items:        items,
+		etag:         resp.Header.Get("ETag"),
+		lastModified: resp.Header.Get("Last-Modified"),
+	}, nil
+}
+
+// Run executes one bounded refresh. A database advisory lock prevents overlapping runs.
+// Only administrator-configured feeds are read; end users cannot supply arbitrary URLs.
+func Run(ctx context.Context, db *pgxpool.Pool, logger *slog.Logger) error {
+	conn, err := db.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	var locked bool
+	if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock(738291, 1)").Scan(&locked); err != nil {
+		return err
+	}
+	if !locked {
+		logger.Info("radar refresh already running")
+		return nil
+	}
+	defer func() {
+		unlockCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		var released bool
+		if err := conn.QueryRow(unlockCtx, "SELECT pg_advisory_unlock(738291, 1)").Scan(&released); err != nil || !released {
+			_ = conn.Conn().Close(unlockCtx)
+		}
+	}()
+
+	rows, err := conn.Query(ctx, `SELECT id, name, feed_url, kind, requires_cultural_match, etag, last_modified
+		FROM radar_sources WHERE enabled ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	var sources []Source
+	for rows.Next() {
+		var s Source
+		if err := rows.Scan(&s.ID, &s.Name, &s.FeedURL, &s.Kind, &s.RequiresCulturalMatch, &s.ETag, &s.LastModified); err != nil {
+			rows.Close()
+			return err
+		}
+		sources = append(sources, s)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(sources) == 0 {
+		return errors.New("no enabled radar sources")
+	}
+	client := newFeedClient()
+	defer client.CloseIdleConnections()
+	failures := 0
+	for _, source := range sources {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		num, err := syncSource(ctx, conn, client, source)
+		if err != nil {
+			failures++
+			logger.Warn("radar source failed", "source", source.ID, "error", err)
+			_, markErr := conn.Exec(ctx, "UPDATE radar_sources SET last_attempt_at=now(), last_error=$2 WHERE id=$1", source.ID, plainText(err.Error(), 500))
+			if markErr != nil {
+				logger.Error("could not save source failure", "error", markErr)
+			}
+			continue
+		}
+		logger.Info("radar source refreshed", "source", source.ID, "accepted", num)
+	}
+	logger.Info("radar refresh finished", "sources", len(sources), "failures", failures)
+	if failures > 0 {
+		return fmt.Errorf("%d of %d radar sources failed; successful sources were saved", failures, len(sources))
+	}
+	return nil
+}
+
+func syncSource(ctx context.Context, conn *pgxpool.Conn, client *http.Client, source Source) (int, error) {
+	result, err := fetchFeed(ctx, client, source)
+	if err != nil {
+		return 0, err
+	}
+	if result.unchanged {
+		_, err := conn.Exec(ctx, "UPDATE radar_sources SET last_attempt_at=now(), last_success_at=now(), last_error=NULL WHERE id=$1", source.ID)
+		return 0, err
+	}
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx)
+	count := 0
+	for _, item := range result.items {
+		if source.RequiresCulturalMatch && !culturalMatch(item.Title) {
+			continue
+		}
+		kind := source.Kind
+		if kind == "normativa" && (strings.Contains(strings.ToLower(item.Title), "subvenciones") || strings.Contains(strings.ToLower(item.Title), "convocatoria")) {
+			kind = "convocatoria"
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO radar_items (source_id, url, title, summary, kind, published_at)
+			VALUES ($1,$2,$3,$4,$5,$6)
+			ON CONFLICT (url) DO UPDATE SET
+				title=EXCLUDED.title, summary=EXCLUDED.summary, kind=EXCLUDED.kind,
+				published_at=COALESCE(EXCLUDED.published_at, radar_items.published_at), last_seen_at=now()
+			WHERE radar_items.source_id=EXCLUDED.source_id`, source.ID, item.URL, item.Title, item.Summary, kind, item.PublishedAt)
+		if err != nil {
+			return 0, err
+		}
+		count++
+	}
+	_, err = tx.Exec(ctx, `UPDATE radar_sources SET etag=$2, last_modified=$3,
+		last_attempt_at=now(), last_success_at=now(), last_error=NULL WHERE id=$1`,
+		source.ID, result.etag, result.lastModified)
+	if err != nil {
+		return 0, err
+	}
+	return count, tx.Commit(ctx)
+}
