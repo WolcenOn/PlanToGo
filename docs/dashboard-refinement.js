@@ -50,7 +50,7 @@
   const previousEventMarkup = eventMarkup;
   eventMarkup = function eventMarkupWithGroup(plan) {
     const color = groupColor(plan.group_id);
-    return `<div class="calendar-event ${plan.ownership}" style="--group-color:${color}"><i></i><span>${escapeText(plan.title)}</span></div>`;
+    return `<div class="calendar-event ${plan.ownership}" data-plan-id="${escapeText(plan.id || "")}" style="--group-color:${color}"><i></i><span>${escapeText(plan.title)}</span></div>`;
   };
 
   function activateSummary(card, action) {

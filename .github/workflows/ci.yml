@@ -39,6 +39,11 @@ jobs:
           test -z "$(gofmt -l cmd internal)"
       - name: Resolve dependencies
         run: go mod tidy
+      - name: Check cultural calendar JavaScript
+        run: |
+          node --check docs/radar.js
+          node --check docs/radar-calendar.js
+          node --check docs/calendar-day-page.js
       - name: Run tests
         run: go test ./...
       - name: Build API
@@ -48,4 +53,4 @@ jobs:
         continue-on-error: true
         env:
           RADAR_TEST_LIVE_AGENDA: '1'
-        run: go test ./internal/radar -run '^TestLiveOfficialAgenda$' -v -count=1
+        run: go test ./internal/radar -run '^TestLive(OfficialAgenda|MunicipalSources)$' -v -count=1

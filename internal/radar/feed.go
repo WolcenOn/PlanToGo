@@ -20,16 +20,21 @@ import (
 const maxFeedBytes = 4 << 20
 
 type Item struct {
-	URL         string
-	Title       string
-	Summary     string
-	PublishedAt *time.Time
-	StartDate   *string
-	EndDate     *string
-	Category    string
-	Venue       string
-	Schedule    string
-	Province    string
+	URL          string
+	Title        string
+	Summary      string
+	PublishedAt  *time.Time
+	StartDate    *string
+	EndDate      *string
+	Category     string
+	Venue        string
+	Schedule     string
+	Province     string
+	Price        string
+	Poster       string
+	Ticket       string
+	Lineup       string
+	DetailsKnown bool
 }
 
 type feedDocument struct {

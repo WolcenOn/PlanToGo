@@ -73,6 +73,7 @@
       link.rel = "noopener noreferrer";
       actions.append(link);
     }
+    if (window.PlanRadarCalendar) actions.append(window.PlanRadarCalendar.addButton(item));
     if (actions.childElementCount) card.append(actions);
     return card;
   }
@@ -101,6 +102,9 @@
     if (reset) {
       offset = 0;
       filters = new URLSearchParams(new FormData(form));
+      if (filters.get("province") === "__andalucia") {
+        filters.delete("province"); filters.set("region", "Andalucía");
+      }
       results.replaceChildren();
     }
     const requestId = ++sequence;

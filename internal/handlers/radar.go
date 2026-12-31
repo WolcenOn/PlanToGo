@@ -16,6 +16,7 @@ func NewRadarRouter(db *pgxpool.Pool, origins []string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/radar/items", api.radarItems)
 	mux.HandleFunc("GET /api/v1/radar/sources", api.radarSources)
+	mux.HandleFunc("POST /api/v1/radar/items/{id}/add-to-calendar", api.addRadarPlan)
 	mux.Handle("/", NewRouterV18(db, origins))
 	return corsWithWrites(origins, securityHeaders(mux))
 }
@@ -44,6 +45,14 @@ type radarItemResponse struct {
 	DetailsCheckedAt *time.Time `json:"details_checked_at,omitempty"`
 }
 
+func validRadarCategory(category string) bool {
+	switch category {
+	case "", "concierto", "festival", "monologo", "teatro", "cine", "flamenco", "espectaculo", "exposicion", "fiesta", "familiar", "gastronomia", "mercado":
+		return true
+	}
+	return false
+}
+
 func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	q := strings.TrimSpace(query.Get("q"))
@@ -54,6 +63,29 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 	region := query.Get("region")
 	province := query.Get("province")
 	category := query.Get("category")
+	categories := []string{}
+	if raw := query.Get("categories"); raw != "" {
+		categories = strings.Split(raw, ",")
+		if len(categories) > 12 {
+			writeError(w, http.StatusBadRequest, "too many categories")
+			return
+		}
+		for _, cat := range categories {
+			if cat == "" || !validRadarCategory(cat) {
+				writeError(w, http.StatusBadRequest, "invalid event category")
+				return
+			}
+		}
+	}
+	from, to := query.Get("from"), query.Get("to")
+	if from != "" || to != "" {
+		start, errStart := time.Parse("2006-01-02", from)
+		end, errEnd := time.Parse("2006-01-02", to)
+		if errStart != nil || errEnd != nil || end.Before(start) || end.Sub(start) > 62*24*time.Hour {
+			writeError(w, http.StatusBadRequest, "invalid calendar date range")
+			return
+		}
+	}
 	days := 0
 	weekend := query.Get("days") == "weekend"
 	if raw := query.Get("days"); raw != "" && !weekend {
@@ -65,14 +97,12 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 		days = n
 	}
 	switch province {
-	case "", "Almería", "Cádiz", "Córdoba", "Granada", "Huelva", "Jaén", "Málaga", "Sevilla":
+	case "", "Almería", "Cádiz", "Córdoba", "Granada", "Huelva", "Jaén", "Málaga", "Sevilla", "Madrid":
 	default:
 		writeError(w, http.StatusBadRequest, "invalid province")
 		return
 	}
-	switch category {
-	case "", "concierto", "festival", "monologo", "teatro", "cine", "flamenco", "espectaculo", "exposicion", "fiesta", "familiar", "gastronomia", "mercado":
-	default:
+	if !validRadarCategory(category) {
 		writeError(w, http.StatusBadRequest, "invalid event category")
 		return
 	}
@@ -122,6 +152,9 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 		AND i.last_seen_at >= now() - INTERVAL '7 days'
 		AND ($6 = '' OR i.category=$6 OR ($6 NOT IN ('concierto','festival') AND s.event_topic=$6))
 		AND ($7::int = 0 OR i.event_start <= d.today + $7::int - 1)
+		AND (cardinality($9::text[]) = 0 OR i.category = ANY($9::text[]))
+		AND (NULLIF($10,'')::date IS NULL OR COALESCE(i.event_end,i.event_start) >= NULLIF($10,'')::date)
+		AND (NULLIF($11,'')::date IS NULL OR i.event_start <= NULLIF($11,'')::date)
 		AND (NOT $8::boolean OR (i.event_start <= d.today + (7-d.dow)
 			AND COALESCE(i.event_end, i.event_start) >= d.today + GREATEST(5-d.dow, 0)))
 		ORDER BY CASE WHEN i.title ILIKE 'programación de actividades%' THEN 1 ELSE 0 END,
@@ -130,7 +163,7 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 		CASE WHEN i.category='espectaculo' THEN 1 ELSE 0 END,
 		CASE WHEN $1 = '' THEN 0 ELSE ts_rank(i.search_vector, websearch_to_tsquery('spanish', $1)) END DESC,
 		COALESCE(i.event_end, i.event_start), i.id DESC
-		LIMIT $3 OFFSET $4`, q, region, limit+1, offset, province, category, days, weekend)
+		LIMIT $3 OFFSET $4`, q, region, limit+1, offset, province, category, days, weekend, categories, from, to)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not search radar catalogue")
 		return
