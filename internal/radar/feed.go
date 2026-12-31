@@ -30,6 +30,7 @@ type Item struct {
 	Venue        string
 	Schedule     string
 	Province     string
+	Municipality string
 	Price        string
 	Poster       string
 	Ticket       string

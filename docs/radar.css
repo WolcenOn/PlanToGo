@@ -51,7 +51,7 @@
 .radar-preferences,.radar-calendar-import,.radar-calendar-event-content,.radar-calendar-day-content{display:grid;gap:.8rem}
 .radar-calendar-dialog form[hidden]{display:none!important}
 .radar-preferences>label:not(.radar-calendar-toggle),.radar-calendar-import>label{display:grid;gap:.35rem;font-size:.86rem;font-weight:650}
-.radar-preferences select,.radar-calendar-import input{padding:.65rem;border:1px solid #cbd5e1;border-radius:.5rem;background:white;color:#172033;font:inherit;width:100%;min-height:44px}
+.radar-preferences select,.radar-preferences input[type="text"],.radar-calendar-import input{padding:.65rem;border:1px solid #cbd5e1;border-radius:.5rem;background:white;color:#172033;font:inherit;width:100%;min-height:44px}
 .radar-category-set{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;border:1px solid #dbe3ee;border-radius:.6rem;padding:.75rem}
 .radar-category-set legend{font-weight:700;font-size:.86rem}
 .radar-category-choice{display:flex!important;align-items:center;gap:.35rem;font-size:.82rem;cursor:pointer}

@@ -100,7 +100,7 @@ func readAgendaDate(day *html.Node) string {
 // are inferred conservatively from the event title and public poster label,
 // never from the venue (a concert can take place in a theatre).
 func agendaCategory(topic, label string) string {
-	label = strings.ToLower(label)
+	label = " " + strings.ToLower(label) + " "
 	for _, rule := range []struct {
 		category string
 		terms    []string
@@ -116,6 +116,9 @@ func agendaCategory(topic, label string) string {
 			}
 		}
 	}
+	if strings.HasPrefix(label, " feria ") || strings.HasPrefix(label, " ferias ") {
+		return "feria"
+	}
 	if topic == "cine" || topic == "flamenco" || topic == "exposicion" {
 		return topic
 	}
@@ -127,8 +130,9 @@ func agendaCategory(topic, label string) string {
 		{"flamenco", []string{"flamenco", "cante jondo"}},
 		{"teatro", []string{"teatro", "obra teatral", "musical", "ballet", "danza", "ópera", "zarzuela", "función teatral"}},
 		{"cine", []string{"cine", "proyección", "filmoteca"}},
-		{"fiesta", []string{"cabalgata", "romería", "romeria", "carnaval", "fiesta popular", "fiestas patronales"}},
-		{"exposicion", []string{"exposición", "exposicion", "muestra artística"}},
+		{"feria", []string{" feria ", " ferias "}},
+		{"fiesta", []string{"cabalgata", "romería", "romeria", "carnaval", "fiesta popular", "fiestas patronales", "fiesta local", "verbena", "semana santa", "procesión", "procesion", "zambomba", "cruces de mayo", "san juan"}},
+		{"exposicion", []string{"exposición", "exposicion", "exposiciones", "exhibición", "exhibicion", "muestra artística"}},
 		{"familiar", []string{"infantil", "familiar", "cuentacuentos", "títeres", "titeres"}},
 	} {
 		for _, term := range rule.terms {

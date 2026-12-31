@@ -167,7 +167,7 @@ func parseCadizDetail(data []byte, base *url.URL, listing cadizListing) (Item, b
 		schedule = plainText(listing.Schedule, 240)
 	}
 	item := Item{
-		URL: listing.URL, Title: title, Venue: venue, Province: "Cádiz", Category: category,
+		URL: listing.URL, Title: title, Venue: venue, Province: "Cádiz", Municipality: "Cádiz", Category: category,
 		StartDate: &start, EndDate: &end, Schedule: schedule,
 		Price: plainText(field("field-name-field-precio"), 240), DetailsKnown: true,
 	}
@@ -321,7 +321,7 @@ func parseMadridCSV(data []byte) ([]Item, error) {
 		}
 		seen[link] = true
 		items = append(items, Item{
-			URL: link, Title: title, Venue: venue, Province: "Madrid", Category: category,
+			URL: link, Title: title, Venue: venue, Province: "Madrid", Municipality: "Madrid", Category: category,
 			StartDate: &start, EndDate: &end, Schedule: plainText(get("HORA"), 240),
 			Price: price, DetailsKnown: true,
 		})

@@ -288,3 +288,57 @@ func TestRadarCalendarImportIntegration(t *testing.T) {
 		t.Fatalf("plan not in dashboard: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestRadarLocalFeriaIntegration(t *testing.T) {
+	dsn := os.Getenv("RADAR_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("RADAR_TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	db, err := database.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := database.Migrate(ctx, db, "../../migrations"); err != nil {
+		t.Fatal(err)
+	}
+	var id, start string
+	err = db.QueryRow(ctx, `INSERT INTO radar_items (source_id,url,title,kind,event_start,event_end,category,event_municipality)
+		VALUES ('cadiz-turismo-eventos','https://example.org/radar-local-ci','LocalCI Feria','evento',(now() AT TIME ZONE 'Europe/Madrid')::date+5,(now() AT TIME ZONE 'Europe/Madrid')::date+7,'feria','Sanlúcar de Barrameda') RETURNING id::text,event_start::text`).Scan(&id, &start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Exec(ctx, "DELETE FROM radar_items WHERE id=$1", id)
+	email := "radar-local-ci@example.org"
+	defer db.Exec(ctx, "DELETE FROM users WHERE email=$1", email)
+	defer db.Exec(ctx, "DELETE FROM plans WHERE created_by IN (SELECT id FROM users WHERE email=$1)", email)
+	router := NewRadarRouter(db, nil)
+	search := url.Values{"province": {"Cádiz"}, "categories": {"feria,fiesta"}, "locality": {"Sanlucar"}, "q": {"LocalCI"}}
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/radar/items?"+search.Encode(), nil))
+	var response struct {
+		Items          []radarItemResponse `json:"items"`
+		LocalitySearch bool                `json:"locality_search"`
+	}
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &response) != nil || len(response.Items) != 1 ||
+		!response.LocalitySearch || response.Items[0].ID != id || response.Items[0].Municipality != "Sanlúcar de Barrameda" || response.Items[0].Venue != "" {
+		t.Fatalf("local feria missing: %d %s", rec.Code, rec.Body.String())
+	}
+	search.Set("locality", "Jerez")
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/radar/items?"+search.Encode(), nil))
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &response) != nil || len(response.Items) != 0 {
+		t.Fatalf("locality filter did not exclude other towns: %d %s", rec.Code, rec.Body.String())
+	}
+	body, _ := json.Marshal(addRadarPlanRequest{CreatorName: "Local Feria CI", CreatorEmail: email, Date: start, Time: "19:00"})
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/radar/items/"+id+"/add-to-calendar", bytes.NewReader(body)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("town-wide event could not be saved: %d %s", rec.Code, rec.Body.String())
+	}
+	var location, category string
+	if err := db.QueryRow(ctx, "SELECT location_name,radar_category FROM plans WHERE radar_item_id=$1", id).Scan(&location, &category); err != nil || location != "Sanlúcar de Barrameda" || category != "feria" {
+		t.Fatalf("calendar saved incorrect location/category: %q %q %v", location, category, err)
+	}
+}

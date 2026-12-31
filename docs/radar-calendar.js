@@ -8,12 +8,12 @@
     concierto: ["Conciertos", "#1d4ed8"], festival: ["Festivales", "#7c3aed"],
     monologo: ["Monólogos y humor", "#c2410c"], teatro: ["Teatro", "#be185d"],
     cine: ["Cine", "#0f766e"], flamenco: ["Flamenco", "#b91c1c"],
-    exposicion: ["Exposiciones", "#0369a1"], fiesta: ["Fiestas", "#a16207"],
+    exposicion: ["Exposiciones", "#0369a1"], feria: ["Ferias", "#b45309"], fiesta: ["Fiestas y romerías", "#a16207"],
     familiar: ["Familia", "#15803d"], gastronomia: ["Gastronomía", "#9a3412"],
     mercado: ["Mercados", "#4d7c0f"], espectaculo: ["Espectáculos", "#475569"]
   };
   const places = ["Almería", "Cádiz", "Córdoba", "Granada", "Huelva", "Jaén", "Málaga", "Sevilla", "Madrid"];
-  const defaults = { enabled: false, area: "Andalucía", categories: ["concierto", "festival", "monologo", "teatro", "cine"] };
+  const defaults = { enabled: false, area: "Andalucía", locality: "", categories: ["concierto", "festival", "monologo", "teatro", "cine", "feria", "fiesta", "exposicion"] };
   const api = String(window.APP_CONFIG?.API_BASE_URL || window.location.origin).replace(/\/$/, "");
   const storageKey = () => "plantogo.radar.calendar.v1:" + (state.profile?.email || "guest").toLowerCase();
   const dayKey = value => String(value.getFullYear()) + "-" + String(value.getMonth() + 1).padStart(2, "0") + "-" + String(value.getDate()).padStart(2, "0");
@@ -21,6 +21,7 @@
   const offsetDay = (value, delta) => {const result = new Date(value); result.setDate(result.getDate() + delta); return result;};
   const label = category => categories[category]?.[0] || "Evento";
   const color = category => categories[category]?.[1] || "#475569";
+  const eventLocation = item => [item.municipality, item.venue].filter((value, i, all) => value && all.indexOf(value) === i).join(" · ");
   const ownSaved = item => (state.plans || []).find(plan => plan.ownership === "own" && plan.radar_item_id === item.id);
   const el = (tag, cls, value) => {
     const node = document.createElement(tag);
@@ -51,6 +52,7 @@
       return {
         enabled: value.enabled === true,
         area: ["Andalucía", "all", ...places].includes(value.area) ? value.area : defaults.area,
+        locality: typeof value.locality === "string" ? value.locality.trim().slice(0, 120) : "",
         categories: Array.isArray(value.categories) ? value.categories.filter(cat => Object.hasOwn(categories, cat)) : [...defaults.categories]
       };
     } catch {return {...defaults};}
@@ -100,6 +102,9 @@
     const option = el("option", "", text); option.value = value; areaSelect.append(option);
   }
   areaLabel.append(areaSelect);
+  const localityLabel = el("label", "", "Municipio o lugar (opcional)");
+  const localityInput = el("input"); localityInput.type = "text"; localityInput.name = "locality"; localityInput.maxLength = 120; localityInput.placeholder = "Ej. Lebrija, Jerez";
+  localityLabel.append(localityInput);
   const enabledLabel = el("label", "radar-calendar-toggle");
   const enabled = el("input"); enabled.type = "checkbox"; enabled.name = "enabled";
   enabledLabel.append(enabled, document.createTextNode(" Mostrar sugerencias en el calendario"));
@@ -115,7 +120,7 @@
   const prefsNote = el("p", "radar-meta", "Las preferencias se guardan en este navegador para tu perfil.");
   const save = el("button", "primary-button", "Guardar preferencias"); save.type = "submit";
   const settingsError = el("p", "status"); settingsError.setAttribute("role", "status");
-  settingsForm.append(intro, enabledLabel, areaLabel, categorySet, prefsNote, settingsError, save);
+  settingsForm.append(intro, enabledLabel, areaLabel, localityLabel, categorySet, prefsNote, settingsError, save);
   settings.append(settingsForm);
 
   function syncProfile() {
@@ -135,7 +140,7 @@
   }
   function openSettings() {
     syncProfile();
-    areaSelect.value = prefs.area; enabled.checked = true;
+    areaSelect.value = prefs.area; localityInput.value = prefs.locality || ""; enabled.checked = true;
     for (const input of categorySet.querySelectorAll("input")) input.checked = prefs.categories.includes(input.value);
     settingsError.textContent = "";
     settings.showModal();
@@ -144,7 +149,7 @@
     event.preventDefault();
     const selected = [...categorySet.querySelectorAll("input:checked")].map(input => input.value);
     if (enabled.checked && !selected.length) {settingsError.textContent = "Selecciona al menos una categoría."; return;}
-    persist({enabled: enabled.checked, area: areaSelect.value, categories: selected});
+    persist({enabled: enabled.checked, area: areaSelect.value, locality: localityInput.value.trim(), categories: selected});
     settings.close();
   });
   toggle.addEventListener("change", () => {
@@ -193,7 +198,9 @@
     const title = el("h3", "", item.title || "Evento cultural");
     const tag = el("span", "radar-culture-label", label(item.category)); tag.style.setProperty("--culture-color", color(item.category));
     const dates = item.event_start === item.event_end || !item.event_end ? item.event_start : item.event_start + " – " + item.event_end;
-    detailContent.append(tag, title, el("p", "", dates + " · " + item.venue), el("p", "radar-meta", "Fuente: " + item.source));
+    detailContent.append(tag, title, el("p", "", dates + " · " + eventLocation(item)), el("p", "radar-meta", "Fuente: " + item.source));
+    if (!item.venue && item.municipality) detailContent.append(el("p", "radar-meta", "Recinto no especificado; consulta la fuente original."));
+    if (item.event_end && item.event_end !== item.event_start) detailContent.append(el("p", "radar-meta", "Periodo anunciado: comprueba qué días y horas hay actividades."));
     if (item.schedule) detailContent.append(el("p", "", "Horario anunciado: " + item.schedule));
     if (item.price_text) detailContent.append(el("p", "radar-price", item.price_text));
     if (item.lineup_text) detailContent.append(el("p", "", item.lineup_text));
@@ -272,6 +279,7 @@
   function paramsFor(from, to) {
     const params = new URLSearchParams({kind: "evento", from, to, categories: prefs.categories.join(","), limit: "100"});
     areaParams(params);
+    if (prefs.locality) params.set("locality", prefs.locality);
     return params;
   }
   async function fetchEvents(params, signal) {
@@ -282,9 +290,9 @@
       const response = await fetch(api + "/api/v1/radar/items?" + params, {cache: "no-store", signal});
       if (!response.ok) throw new Error("Agenda cultural no disponible");
       const data = await response.json();
-      if (data.catalogue_version !== 3) throw new Error("El servidor todavía no está actualizado");
+      if (data.catalogue_version !== 3 || (params.get("locality") && !data.locality_search)) throw new Error("El servidor todavía no está actualizado");
       const page = Array.isArray(data.items) ? data.items : [];
-      items.push(...page.filter(item => item.kind === "evento" && item.event_start && item.venue && prefs.categories.includes(item.category)));
+      items.push(...page.filter(item => item.kind === "evento" && item.event_start && (item.venue || item.municipality) && prefs.categories.includes(item.category)));
       more = Boolean(data.has_more);
       if (!more || !page.length) break;
     }
@@ -295,7 +303,7 @@
     return items.filter(item => {
       if (key < item.event_start || key > (item.event_end || item.event_start) || ownSaved(item) || localSaved.has(item.id)) return false;
       const normalize = value => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
-      const identity = normalize(item.title) + "|" + normalize(item.venue) + "|" + item.event_start;
+      const identity = normalize(item.title) + "|" + normalize(eventLocation(item)) + "|" + item.event_start;
       if (seen.has(identity)) return false;
       seen.add(identity); return true;
     });
@@ -304,7 +312,7 @@
     const chip = button(item.title, "radar-calendar-chip", event => {event.stopPropagation(); openEvent(item, key);});
     chip.addEventListener("keydown", event => {event.stopPropagation();});
     chip.style.setProperty("--culture-color", color(item.category));
-    chip.title = label(item.category) + " · " + item.title + " · " + item.venue;
+    chip.title = label(item.category) + " · " + item.title + " · " + eventLocation(item);
     chip.setAttribute("aria-label", chip.title + ", sugerencia cultural");
     return chip;
   }
