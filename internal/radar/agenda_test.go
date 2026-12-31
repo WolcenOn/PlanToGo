@@ -74,6 +74,11 @@ func TestLeisureCategories(t *testing.T) {
 		want  string
 	}{
 		{"fiesta", "Cabalgata de Reyes", "fiesta"},
+		{"fiesta", "Feria del Caballo", "feria"},
+		{"fiesta", "Romería de San Sebastián", "fiesta"},
+		{"fiesta", "Concierto en la feria", "concierto"},
+		{"fiesta", "Feria del vino", "gastronomia"},
+		{"", "Exposiciones de pintura", "exposicion"},
 		{"familiar", "Taller infantil", "familiar"},
 		{"exposicion", "Arte contemporáneo", "exposicion"},
 		{"fiesta", "Ruta de tapas", "gastronomia"},

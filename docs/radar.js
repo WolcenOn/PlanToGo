@@ -7,7 +7,7 @@
   const more = section.querySelector("#radar-more");
   const sourceStatus = section.querySelector("#radar-source-status");
   const sourceList = section.querySelector("#radar-source-list");
-  const categories = {concierto: "Concierto", festival: "Festival", monologo: "Humor y monólogos", teatro: "Teatro y artes escénicas", cine: "Cine", flamenco: "Flamenco", espectaculo: "Espectáculo", exposicion: "Exposición", fiesta: "Fiestas y tradiciones", familiar: "Plan en familia", gastronomia: "Gastronomía", mercado: "Mercadillo"};
+  const categories = {concierto: "Concierto", festival: "Festival", monologo: "Humor y monólogos", teatro: "Teatro y artes escénicas", cine: "Cine", flamenco: "Flamenco", espectaculo: "Espectáculo", exposicion: "Exposición", feria: "Feria", fiesta: "Fiestas y tradiciones", familiar: "Plan en familia", gastronomia: "Gastronomía", mercado: "Mercadillo"};
   const limit = 30;
   let offset = 0;
   let sequence = 0;
@@ -45,12 +45,15 @@
     const end = date(item.event_end);
     const range = start && end && start !== end ? start + " – " + end : start;
     if (range) card.append(element("p", "radar-event-date", range));
-    if (item.venue) card.append(element("p", "radar-venue", item.venue));
+    if (start && end && start !== end && !item.venue) card.append(element("p", "radar-meta", "Periodo anunciado · consulta los días y horarios del programa."));
+    if (item.municipality) card.append(element("p", "radar-venue", item.municipality));
+    if (item.venue && item.venue !== item.municipality) card.append(element("p", "radar-venue", item.venue));
+    if (!item.venue && item.municipality) card.append(element("p", "radar-meta", "Recinto no especificado; consulta la fuente."));
     if (item.schedule) card.append(element("p", "radar-meta", item.schedule));
     if (item.price_text) {
       card.append(element("p", "radar-price", item.price_text));
     } else if (item.category === "concierto" || item.category === "festival") {
-      card.append(element("p", "radar-meta", item.details_checked_at ? "Precio no publicado" : "Precio pendiente de consultar"));
+      card.append(element("p", "radar-meta", item.details_checked_at ? "Precio no publicado" : "Consulta el precio en la fuente"));
     }
     if (item.lineup_text) {
       const lineup = element("p", "radar-lineup");
@@ -120,17 +123,17 @@
       if (!response.ok) throw Error("No disponible");
       const data = await response.json();
       if (requestId !== sequence) return;
-      if (data.catalogue_version !== 3) {
+      if (data.catalogue_version !== 3 || (params.get("locality") && !data.locality_search)) {
         status.textContent = "La agenda de ocio está pendiente de actualización en el servidor. No se mostrarán noticias ni publicaciones antiguas.";
         return;
       }
       const rawItems = Array.isArray(data.items) ? data.items : [];
-      const items = rawItems.filter(item => item.kind === "evento" && date(item.event_start) && item.venue);
+      const items = rawItems.filter(item => item.kind === "evento" && date(item.event_start) && (item.venue || item.municipality));
       for (const item of items) results.append(renderItem(item));
       offset += rawItems.length;
       more.hidden = !data.has_more || rawItems.length === 0;
       const count = results.childElementCount;
-      status.textContent = count ? count + " planes mostrados." : "No hay próximos planes con estos filtros. Prueba otra provincia, categoría o plazo, o consulta el estado de las fuentes.";
+      status.textContent = count ? count + " planes mostrados." : "No hay próximos planes con estos filtros. Prueba otro municipio, provincia, categoría o plazo, o consulta el estado de las fuentes.";
     } catch (error) {
       if (error.name === "AbortError" || requestId !== sequence) return;
       status.textContent = "El catálogo cultural no está disponible. Inténtalo más tarde.";
@@ -138,7 +141,7 @@
   }
 
   form.elements.category.addEventListener("change", () => {
-    if (form.elements.category.value === "festival" && form.elements.days.value === "30") {
+    if (["festival", "feria"].includes(form.elements.category.value) && form.elements.days.value === "30") {
       form.elements.days.value = "365";
     }
     loadItems(true);

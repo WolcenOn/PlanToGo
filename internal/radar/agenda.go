@@ -100,7 +100,7 @@ func readAgendaDate(day *html.Node) string {
 // are inferred conservatively from the event title and public poster label,
 // never from the venue (a concert can take place in a theatre).
 func agendaCategory(topic, label string) string {
-	label = strings.ToLower(label)
+	label = " " + strings.ToLower(label) + " "
 	for _, rule := range []struct {
 		category string
 		terms    []string
@@ -116,6 +116,9 @@ func agendaCategory(topic, label string) string {
 			}
 		}
 	}
+	if strings.HasPrefix(label, " feria ") || strings.HasPrefix(label, " ferias ") {
+		return "feria"
+	}
 	if topic == "cine" || topic == "flamenco" || topic == "exposicion" {
 		return topic
 	}
@@ -127,8 +130,9 @@ func agendaCategory(topic, label string) string {
 		{"flamenco", []string{"flamenco", "cante jondo"}},
 		{"teatro", []string{"teatro", "obra teatral", "musical", "ballet", "danza", "ópera", "zarzuela", "función teatral"}},
 		{"cine", []string{"cine", "proyección", "filmoteca"}},
-		{"fiesta", []string{"cabalgata", "romería", "romeria", "carnaval", "fiesta popular", "fiestas patronales"}},
-		{"exposicion", []string{"exposición", "exposicion", "muestra artística"}},
+		{"feria", []string{" feria ", " ferias "}},
+		{"fiesta", []string{"cabalgata", "romería", "romeria", "carnaval", "fiesta popular", "fiestas patronales", "fiesta local", "verbena", "semana santa", "procesión", "procesion", "zambomba", "cruces de mayo", "san juan"}},
+		{"exposicion", []string{"exposición", "exposicion", "exposiciones", "exhibición", "exhibicion", "muestra artística"}},
 		{"familiar", []string{"infantil", "familiar", "cuentacuentos", "títeres", "titeres"}},
 	} {
 		for _, term := range rule.terms {
@@ -260,6 +264,8 @@ func fetchAgenda(ctx context.Context, client *http.Client, source Source) (feedR
 	timeout := 20 * time.Second
 	if musicTopic(source.EventTopic) {
 		timeout = 45 * time.Second
+	} else if source.EventTopic == "fiesta" || source.EventTopic == "exposicion" {
+		timeout = 35 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -268,11 +274,11 @@ func fetchAgenda(ctx context.Context, client *http.Client, source Source) (feedR
 	pageLimit := agendaPageLimit
 	if musicTopic(source.EventTopic) {
 		pageLimit = 12
-	} else if source.EventTopic != "espectaculos" {
+	} else if source.EventTopic != "espectaculos" && source.EventTopic != "fiesta" && source.EventTopic != "exposicion" {
 		pageLimit = 3
 	}
 	for page := 0; page < pageLimit; page++ {
-		if page > 0 && musicTopic(source.EventTopic) {
+		if page > 0 && (musicTopic(source.EventTopic) || source.EventTopic == "fiesta" || source.EventTopic == "exposicion") {
 			select {
 			case <-ctx.Done():
 				return feedResult{}, ctx.Err()
