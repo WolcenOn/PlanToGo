@@ -66,3 +66,21 @@ func TestLiveOfficialAgenda(t *testing.T) {
 	}
 	t.Logf("official agenda: %d dated cards; example %s (%s)", len(result.items), result.items[0].Title, *result.items[0].StartDate)
 }
+
+func TestLeisureCategories(t *testing.T) {
+	for _, tc := range []struct {
+		topic string
+		title string
+		want  string
+	}{
+		{"fiesta", "Cabalgata de Reyes", "fiesta"},
+		{"familiar", "Taller infantil", "familiar"},
+		{"exposicion", "Arte contemporáneo", "exposicion"},
+		{"fiesta", "Ruta de tapas", "gastronomia"},
+		{"fiesta", "Mercadillo artesanal", "mercado"},
+	} {
+		if got := agendaCategory(tc.topic, tc.title); got != tc.want {
+			t.Errorf("%s: got %s want %s", tc.title, got, tc.want)
+		}
+	}
+}

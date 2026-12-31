@@ -1,4 +1,4 @@
-const CACHE = "plantogo-shell-v52";
+const CACHE = "plantogo-shell-v53";
 const ASSETS = [
   "./", "./index.html", "./styles.css?v=12", "./smart-modes.css?v=12",
   "./plan-detail.css?v=12", "./group-management.css?v=31",
@@ -15,9 +15,9 @@ const ASSETS = [
   "./fixed-date-submit-fix.js?v=25", "./dashboard-refinement.js?v=30",
   "./groups-page.js?v=30", "./calendar-day-page.js?v=30",
   "./task-subtasks.js?v=30", "./event-wizard-layout-fix.js?v=13",
-  "./pwa-install.js?v=31", "./calendar-insights.js?v=51",
+  "./pwa-install.js?v=32", "./calendar-insights.js?v=51",
   "./trip-calendar-source.js?v=51", "./unified-calendar-occurrences.js?v=51",
-  "./radar.css?v=1", "./radar.js?v=1", "./manifest.json?v=31", "./icons/plantogo-icon.svg"
+  "./radar.css?v=3", "./radar.js?v=3", "./manifest.json?v=31", "./icons/plantogo-icon.svg"
 ];
 
 self.addEventListener("install", event => {
@@ -33,8 +33,10 @@ self.addEventListener("fetch", event => {
   if (event.request.method !== "GET" || new URL(event.request.url).origin !== self.location.origin) return;
   if (new URL(event.request.url).pathname.startsWith("/api/v1/radar/")) return;
   event.respondWith(fetch(event.request, { cache: "no-store" }).then(response => {
-    const copy = response.clone();
-    caches.open(CACHE).then(cache => cache.put(event.request, copy));
+    if (response.ok) {
+      const copy = response.clone();
+      caches.open(CACHE).then(cache => cache.put(event.request, copy));
+    }
     return response;
   }).catch(() => caches.match(event.request)));
 });

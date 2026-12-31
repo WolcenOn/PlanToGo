@@ -96,7 +96,7 @@ func readAgendaDate(day *html.Node) string {
 	return date
 }
 
-// The source's topic is authoritative for cine/flamenco. Other subcategories
+// The source topic provides a fallback for specific leisure categories. Subcategories
 // are inferred conservatively from the event title and public poster label,
 // never from the venue (a concert can take place in a theatre).
 func agendaCategory(topic, label string) string {
@@ -106,6 +106,8 @@ func agendaCategory(topic, label string) string {
 		terms    []string
 	}{
 		{"festival", []string{"festival", "fest "}},
+		{"gastronomia", []string{"gastronóm", "gastronom", "ruta de tapas", "degustación", "cata de", "feria del queso", "feria del vino"}},
+		{"mercado", []string{"mercadillo", "mercado navideño", "mercado artesanal", "mercado medieval"}},
 		{"monologo", []string{"monólogo", "monologo", "stand-up", "stand up", "comedia", "humor"}},
 	} {
 		for _, term := range rule.terms {
@@ -114,7 +116,7 @@ func agendaCategory(topic, label string) string {
 			}
 		}
 	}
-	if topic == "cine" || topic == "flamenco" {
+	if topic == "cine" || topic == "flamenco" || topic == "exposicion" {
 		return topic
 	}
 	for _, rule := range []struct {
@@ -125,12 +127,18 @@ func agendaCategory(topic, label string) string {
 		{"flamenco", []string{"flamenco", "cante jondo"}},
 		{"teatro", []string{"teatro", "obra teatral", "musical", "ballet", "danza", "ópera", "zarzuela", "función teatral"}},
 		{"cine", []string{"cine", "proyección", "filmoteca"}},
+		{"fiesta", []string{"cabalgata", "romería", "romeria", "carnaval", "fiesta popular", "fiestas patronales"}},
+		{"exposicion", []string{"exposición", "exposicion", "muestra artística"}},
+		{"familiar", []string{"infantil", "familiar", "cuentacuentos", "títeres", "titeres"}},
 	} {
 		for _, term := range rule.terms {
 			if strings.Contains(label, term) {
 				return rule.category
 			}
 		}
+	}
+	if topic == "fiesta" || topic == "familiar" {
+		return topic
 	}
 	return "espectaculo"
 }
@@ -231,7 +239,11 @@ func fetchAgenda(ctx context.Context, client *http.Client, source Source) (feedR
 	defer cancel()
 	var result feedResult
 	seen := make(map[string]bool)
-	for page := 0; page < agendaPageLimit; page++ {
+	pageLimit := agendaPageLimit
+	if source.EventTopic != "espectaculos" {
+		pageLimit = 3
+	}
+	for page := 0; page < pageLimit; page++ {
 		u := *base
 		query := u.Query()
 		query.Set("page", strconv.Itoa(page))

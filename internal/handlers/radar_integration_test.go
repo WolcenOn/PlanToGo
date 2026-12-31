@@ -14,7 +14,7 @@ import (
 	"github.com/WolcenOn/PlanToGo/internal/radar"
 )
 
-func TestRadarCatalogueIntegration(t *testing.T) {
+func TestRadarExcludesArticlesIntegration(t *testing.T) {
 	dsn := os.Getenv("RADAR_TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("RADAR_TEST_DATABASE_URL is not set")
@@ -42,10 +42,16 @@ func TestRadarCatalogueIntegration(t *testing.T) {
 		t.Fatalf("search status %d: %s", rec.Code, rec.Body.String())
 	}
 	var response struct {
-		Items []radarItemResponse `json:"items"`
+		Items   []radarItemResponse `json:"items"`
+		Version int                 `json:"catalogue_version"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil || len(response.Items) != 1 || response.Items[0].URL != "https://example.org/radar-ci-test" {
-		t.Fatalf("unexpected catalogue result: %v, %s", err, rec.Body.String())
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil || len(response.Items) != 0 || response.Version != 3 {
+		t.Fatalf("articles must not appear in the leisure catalogue: %v, %s", err, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/radar/items?q=pintura", nil))
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &response) != nil || len(response.Items) != 0 {
+		t.Fatalf("default catalogue must exclude articles: %d %s", rec.Code, rec.Body.String())
 	}
 	rec = httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/radar/sources", nil))
@@ -80,7 +86,7 @@ func TestRadarRefreshDueIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(ctx, `INSERT INTO radar_sources (id, name, feed_url, region, kind)
-		VALUES ('radar-scheduler-ci', 'Scheduler CI', 'http://example.invalid/feed', 'Andalucía', 'noticia')`); err != nil {
+		VALUES ('radar-scheduler-ci', 'Scheduler CI', 'http://example.invalid/feed', 'Andalucía', 'evento')`); err != nil {
 		t.Fatal(err)
 	}
 	defer db.Exec(context.Background(), "DELETE FROM radar_sources WHERE id='radar-scheduler-ci'")
@@ -114,7 +120,8 @@ func TestRadarUpcomingEventsIntegration(t *testing.T) {
 	_, err = db.Exec(ctx, `INSERT INTO radar_items (source_id, url, title, kind, event_start, event_end, category, venue)
 		VALUES ('agenda-espectaculos-sevilla','https://example.org/radar-ci-upcoming','Concierto de prueba','evento',CURRENT_DATE+2,CURRENT_DATE+2,'concierto','Teatro de prueba'),
 		('agenda-espectaculos-sevilla','https://example.org/radar-ci-expired','Concierto pasado','evento',CURRENT_DATE-3,CURRENT_DATE-2,'concierto','Teatro de prueba'),
-		('agenda-espectaculos-sevilla','https://example.org/radar-ci-undated','Concierto sin fecha','evento',NULL,NULL,'concierto','Teatro de prueba')
+		('agenda-espectaculos-sevilla','https://example.org/radar-ci-undated','Concierto sin fecha','evento',NULL,NULL,'concierto','Teatro de prueba'),
+		('agenda-espectaculos-sevilla','https://example.org/radar-ci-no-venue','Concierto sin recinto','evento',CURRENT_DATE+2,CURRENT_DATE+2,'concierto','')
 		ON CONFLICT (url) DO NOTHING`)
 	if err != nil {
 		t.Fatal(err)
@@ -130,5 +137,43 @@ func TestRadarUpcomingEventsIntegration(t *testing.T) {
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil || len(response.Items) != 1 || response.Items[0].URL != "https://example.org/radar-ci-upcoming" || response.Items[0].StartDate == nil {
 		t.Fatalf("unexpected upcoming events: %v, %s", err, rec.Body.String())
+	}
+}
+
+func TestRadarWeekendIntegration(t *testing.T) {
+	dsn := os.Getenv("RADAR_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("RADAR_TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	db, err := database.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := database.Migrate(ctx, db, "../../migrations"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(ctx, `WITH clock AS (
+		SELECT (now() AT TIME ZONE 'Europe/Madrid')::date AS today
+	), dates AS (
+		SELECT today + (7-EXTRACT(ISODOW FROM today)::int) AS sunday FROM clock
+	)
+	INSERT INTO radar_items (source_id, url, title, kind, event_start, event_end, category, venue)
+	SELECT 'agenda-fiesta-sevilla','https://example.org/radar-weekend-yes','Mercadillo domingo','evento',sunday,sunday,'mercado','Plaza de prueba' FROM dates
+	UNION ALL
+	SELECT 'agenda-fiesta-sevilla','https://example.org/radar-weekend-no','Mercadillo lunes','evento',sunday+1,sunday+1,'mercado','Plaza de prueba' FROM dates
+	ON CONFLICT (url) DO NOTHING`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Exec(ctx, "DELETE FROM radar_items WHERE url LIKE 'https://example.org/radar-weekend-%'")
+	rec := httptest.NewRecorder()
+	NewRadarRouter(db, nil).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/radar/items?province=Sevilla&category=mercado&days=weekend", nil))
+	var response struct {
+		Items []radarItemResponse `json:"items"`
+	}
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &response) != nil || len(response.Items) != 1 || response.Items[0].URL != "https://example.org/radar-weekend-yes" {
+		t.Fatalf("unexpected weekend plans: %d %s", rec.Code, rec.Body.String())
 	}
 }
