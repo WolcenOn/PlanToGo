@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -340,5 +341,88 @@ func TestRadarLocalFeriaIntegration(t *testing.T) {
 	var location, category string
 	if err := db.QueryRow(ctx, "SELECT location_name,radar_category FROM plans WHERE radar_item_id=$1", id).Scan(&location, &category); err != nil || location != "Sanlúcar de Barrameda" || category != "feria" {
 		t.Fatalf("calendar saved incorrect location/category: %q %q %v", location, category, err)
+	}
+}
+
+func TestRadarMultiProvinceRangeIntegration(t *testing.T) {
+	dsn := os.Getenv("RADAR_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("RADAR_TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	db, err := database.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := database.Migrate(ctx, db, "../../migrations"); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Exec(ctx, "DELETE FROM radar_items WHERE url LIKE 'https://example.org/radar-multirange-ci-%'")
+	for _, row := range []struct {
+		key, source, province, cat string
+		start, end                 int
+	}{
+		{"cadiz", "agenda-espectaculos-cadiz", "", "concierto", 5, 15},
+		{"sevilla", "agenda-espectaculos-sevilla", "", "festival", 120, 120},
+		{"override", "agenda-espectaculos-malaga", "Sevilla", "concierto", 20, 20},
+		{"excluded-area", "agenda-espectaculos-malaga", "", "concierto", 20, 20},
+		{"excluded-type", "agenda-espectaculos-cadiz", "", "teatro", 20, 20},
+		{"excluded-date", "agenda-espectaculos-cadiz", "", "concierto", 201, 201},
+	} {
+		_, err := db.Exec(ctx, `INSERT INTO radar_items (source_id,url,title,kind,event_start,event_end,category,venue,event_province)
+		VALUES ($1,$2,'RadarMultiRangeCI','evento',(now() AT TIME ZONE 'Europe/Madrid')::date+$3::int,(now() AT TIME ZONE 'Europe/Madrid')::date+$4::int,$5,'Recinto CI',$6)`, row.source, "https://example.org/radar-multirange-ci-"+row.key, row.start, row.end, row.cat, row.province)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	var from, to, beyond string
+	err = db.QueryRow(ctx, `SELECT ((now() AT TIME ZONE 'Europe/Madrid')::date+10)::text, ((now() AT TIME ZONE 'Europe/Madrid')::date+200)::text, ((now() AT TIME ZONE 'Europe/Madrid')::date+376)::text`).Scan(&from, &to, &beyond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := NewRadarRouter(db, nil)
+	get := func(query url.Values) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/radar/items?"+query.Encode(), nil))
+		return rec
+	}
+	query := url.Values{"provinces": {"Cádiz,Sevilla"}, "categories": {"concierto,festival"}, "from": {from}, "to": {to}, "q": {"RadarMultiRangeCI"}}
+	rec := get(query)
+	var result struct {
+		Items []radarItemResponse `json:"items"`
+		Multi bool                `json:"multi_province_search"`
+		Range int                 `json:"range_search_days"`
+	}
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &result) != nil || len(result.Items) != 3 || !result.Multi || result.Range != 366 {
+		t.Fatalf("multi-province range lookup failed: %d %s", rec.Code, rec.Body.String())
+	}
+	seen := map[string]bool{}
+	for _, item := range result.Items {
+		seen[strings.TrimPrefix(item.URL, "https://example.org/radar-multirange-ci-")] = true
+	}
+	if !seen["cadiz"] || !seen["sevilla"] || !seen["override"] {
+		t.Fatalf("wrong events returned: %v", seen)
+	}
+	query.Set("provinces", "Cádiz,Inventada")
+	if rec := get(query); rec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown province accepted: %d %s", rec.Code, rec.Body.String())
+	}
+	query.Set("provinces", "Cádiz,Sevilla")
+	query.Set("province", "Cádiz")
+	if rec := get(query); rec.Code != http.StatusBadRequest {
+		t.Fatalf("conflicting province filters accepted: %d %s", rec.Code, rec.Body.String())
+	}
+	query.Del("province")
+	query.Set("to", beyond)
+	if rec := get(query); rec.Code != http.StatusBadRequest {
+		t.Fatalf("excessive range accepted: %d %s", rec.Code, rec.Body.String())
+	}
+	query.Set("to", to)
+	query.Del("provinces")
+	query.Set("province", "Cádiz")
+	rec = get(query)
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &result) != nil || len(result.Items) != 1 || result.Items[0].Province == nil || *result.Items[0].Province != "Cádiz" {
+		t.Fatalf("legacy single province filter failed: %d %s", rec.Code, rec.Body.String())
 	}
 }

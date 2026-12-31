@@ -1,4 +1,4 @@
-const CACHE = "plantogo-shell-v56";
+const CACHE = "plantogo-shell-v57";
 const ASSETS = [
   "./", "./index.html", "./styles.css?v=12", "./smart-modes.css?v=12",
   "./plan-detail.css?v=12", "./group-management.css?v=31",
@@ -15,9 +15,9 @@ const ASSETS = [
   "./fixed-date-submit-fix.js?v=26", "./dashboard-refinement.js?v=31",
   "./groups-page.js?v=30", "./calendar-day-page.js?v=31",
   "./task-subtasks.js?v=30", "./event-wizard-layout-fix.js?v=13",
-  "./pwa-install.js?v=35", "./calendar-insights.js?v=51",
+  "./pwa-install.js?v=36", "./calendar-insights.js?v=51",
   "./trip-calendar-source.js?v=51", "./unified-calendar-occurrences.js?v=51",
-  "./radar.css?v=6", "./radar-calendar.js?v=2", "./radar.js?v=6", "./manifest.json?v=31", "./icons/plantogo-icon.svg"
+  "./radar.css?v=7", "./radar-calendar.js?v=2", "./radar.js?v=7", "./manifest.json?v=31", "./icons/plantogo-icon.svg"
 ];
 
 self.addEventListener("install", event => {
