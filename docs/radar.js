@@ -14,6 +14,65 @@
   let activeRequest;
   let loaded = false;
   let filters = new URLSearchParams();
+  let shownItems = [];
+  let groupBy = "date";
+  const provinceInputs = [...form.querySelectorAll('[name="selectedProvince"]')];
+  const categoryInputs = [...form.querySelectorAll('[name="selectedCategory"]')];
+  const provinceCount = section.querySelector("#radar-province-count");
+  const categoryCount = section.querySelector("#radar-category-count");
+  const dateRange = section.querySelector("#radar-date-range");
+  const filterError = section.querySelector("#radar-filter-error");
+  const viewToolbar = section.querySelector("#radar-view-toolbar");
+  const groupButtons = [...viewToolbar.querySelectorAll("[data-radar-group]")];
+  const dayMillis = 86400000;
+  const todayKey = () => new Intl.DateTimeFormat("sv-SE", {timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit"}).format(new Date());
+  const dayKey = (base, offset) => new Date(Date.parse(base + "T00:00:00Z") + offset * dayMillis).toISOString().slice(0, 10);
+  const selected = inputs => inputs.filter(input => input.checked).map(input => input.value);
+
+  function updateFilterCounts() {
+    const n = selected(provinceInputs).length;
+    provinceCount.textContent = n === provinceInputs.length ? "Todas las fuentes" : n === 1 ? selected(provinceInputs)[0] : n + " seleccionadas";
+    const k = selected(categoryInputs).length;
+    categoryCount.textContent = !k || k === categoryInputs.length ? "Todas" : k === 1 ? categories[selected(categoryInputs)[0]] : k + " seleccionadas";
+  }
+
+  function updateDateRange() {
+    const custom = form.elements.when.value === "custom";
+    dateRange.hidden = !custom;
+    for (const input of [form.elements.from, form.elements.to]) {
+      input.disabled = !custom;
+      input.required = custom;
+    }
+    if (custom) {
+      const today = todayKey();
+      form.elements.from.min = today;
+      form.elements.to.min = today;
+      if (!form.elements.from.value) form.elements.from.value = today;
+      if (!form.elements.to.value) form.elements.to.value = dayKey(today, 29);
+    }
+  }
+
+  function searchParams() {
+    const provinces = selected(provinceInputs);
+    if (!provinces.length) throw Error("Selecciona al menos una provincia.");
+    const params = new URLSearchParams({kind: "evento"});
+    if (form.elements.q.value.trim()) params.set("q", form.elements.q.value.trim());
+    if (form.elements.locality.value.trim()) params.set("locality", form.elements.locality.value.trim());
+    if (provinces.length === 1) params.set("province", provinces[0]);
+    else if (provinces.length !== provinceInputs.length) params.set("provinces", provinces.join(","));
+    const chosenCategories = selected(categoryInputs);
+    if (chosenCategories.length && chosenCategories.length !== categoryInputs.length) params.set("categories", chosenCategories.join(","));
+    const when = form.elements.when.value;
+    if (when === "custom") {
+      const from = form.elements.from.value, to = form.elements.to.value;
+      const duration = Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z");
+      if (!from || !to || !Number.isFinite(duration) || from < todayKey() || duration < 0 || duration > 365 * dayMillis) {
+        throw Error("Elige fechas desde hoy, en orden y con un máximo de 366 días (ambos incluidos).");
+      }
+      params.set("from", from); params.set("to", to);
+    } else if (when) params.set("days", when);
+    return params;
+  }
 
   const apiBase = String(window.APP_CONFIG?.API_BASE_URL || window.location.origin).replace(/\/$/, "");
   const date = value => {
@@ -81,6 +140,29 @@
     return card;
   }
 
+  function renderResults() {
+    const groups = new Map();
+    const threshold = filters.get("from") || todayKey();
+    for (const item of shownItems) {
+      const start = item.event_start.slice(0, 10);
+      const key = groupBy === "province" ? (item.province || "Provincia sin precisar") : (start < threshold ? "" : start);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(item);
+    }
+    const ordered = [...groups.entries()].sort(([a],[b]) => groupBy === "province" ? a.localeCompare(b, "es") : a.localeCompare(b));
+    const nodes = ordered.map(([key, items]) => {
+      const group = element("section", "radar-result-group");
+      const heading = element("h3", "radar-group-title", groupBy === "province" ? key : key ? date(key) : "Ya iniciados al comienzo del periodo");
+      heading.append(element("span", "radar-group-count", items.length + (items.length === 1 ? " plan" : " planes")));
+      const cards = element("div", "radar-group-grid");
+      for (const item of [...items].sort((a,b) => a.event_start.localeCompare(b.event_start) || a.title.localeCompare(b.title, "es"))) cards.append(renderItem(item));
+      group.append(heading, cards);
+      return group;
+    });
+    results.replaceChildren(...nodes);
+    viewToolbar.hidden = shownItems.length === 0;
+  }
+
   async function loadSources() {
     try {
       const response = await fetch(apiBase + "/api/v1/radar/sources", {cache: "no-store"});
@@ -103,12 +185,18 @@
   async function loadItems(reset = false) {
     loaded = true;
     if (reset) {
-      offset = 0;
-      filters = new URLSearchParams(new FormData(form));
-      if (filters.get("province") === "__andalucia") {
-        filters.delete("province"); filters.set("region", "Andalucía");
+      try {
+        filters = searchParams();
+        filterError.hidden = true;
+        filterError.textContent = "";
+      } catch (error) {
+        filterError.textContent = error.message;
+        filterError.hidden = false;
+        return;
       }
-      results.replaceChildren();
+      offset = 0;
+      shownItems = [];
+      renderResults();
     }
     const requestId = ++sequence;
     activeRequest?.abort();
@@ -120,32 +208,51 @@
     status.textContent = "Consultando el radar…";
     try {
       const response = await fetch(apiBase + "/api/v1/radar/items?" + params, {signal: activeRequest.signal, cache: "no-store"});
-      if (!response.ok) throw Error("No disponible");
+      if (!response.ok) {
+        if (response.status === 400 && params.has("from")) throw Error("El servidor aún no admite este intervalo de fechas o el filtro no es válido.");
+        throw Error("El catálogo cultural no está disponible. Inténtalo más tarde.");
+      }
       const data = await response.json();
       if (requestId !== sequence) return;
-      if (data.catalogue_version !== 3 || (params.get("locality") && !data.locality_search)) {
+      if (data.catalogue_version !== 3 || (params.get("locality") && !data.locality_search) ||
+          (params.has("provinces") && !data.multi_province_search) || (params.has("from") && !data.range_search_days)) {
         status.textContent = "La agenda de ocio está pendiente de actualización en el servidor. No se mostrarán noticias ni publicaciones antiguas.";
         return;
       }
       const rawItems = Array.isArray(data.items) ? data.items : [];
       const items = rawItems.filter(item => item.kind === "evento" && date(item.event_start) && (item.venue || item.municipality));
-      for (const item of items) results.append(renderItem(item));
+      const known = new Set(shownItems.map(item => item.id));
+      for (const item of items) if (!known.has(item.id)) { shownItems.push(item); known.add(item.id); }
       offset += rawItems.length;
       more.hidden = !data.has_more || rawItems.length === 0;
-      const count = results.childElementCount;
-      status.textContent = count ? count + " planes mostrados." : "No hay próximos planes con estos filtros. Prueba otro municipio, provincia, categoría o plazo, o consulta el estado de las fuentes.";
+      renderResults();
+      const count = shownItems.length;
+      status.textContent = count ? count + " planes mostrados" + (more.hidden ? "." : " · hay más resultados.") : "No hay próximos planes con estos filtros. Prueba otras provincias, categorías o fechas, o consulta el estado de las fuentes.";
     } catch (error) {
       if (error.name === "AbortError" || requestId !== sequence) return;
-      status.textContent = "El catálogo cultural no está disponible. Inténtalo más tarde.";
+      status.textContent = error.message || "El catálogo cultural no está disponible. Inténtalo más tarde.";
+      if (shownItems.length) more.hidden = false;
     }
   }
 
-  form.elements.category.addEventListener("change", () => {
-    if (["festival", "feria"].includes(form.elements.category.value) && form.elements.days.value === "30") {
-      form.elements.days.value = "365";
-    }
-    loadItems(true);
+  for (const input of [...provinceInputs, ...categoryInputs]) input.addEventListener("change", updateFilterCounts);
+  for (const button of form.querySelectorAll("[data-radar-provinces]")) button.addEventListener("click", () => {
+    const preset = button.dataset.radarProvinces;
+    for (const input of provinceInputs) input.checked = preset === "all" || (preset === "andalucia" && input.value !== "Madrid");
+    updateFilterCounts();
   });
+  form.querySelector("#radar-all-categories").addEventListener("click", () => {
+    for (const input of categoryInputs) input.checked = false;
+    updateFilterCounts();
+  });
+  form.elements.when.addEventListener("change", updateDateRange);
+  for (const button of groupButtons) button.addEventListener("click", () => {
+    groupBy = button.dataset.radarGroup;
+    for (const choice of groupButtons) choice.setAttribute("aria-pressed", String(choice === button));
+    renderResults();
+  });
+  updateFilterCounts();
+  updateDateRange();
   form.addEventListener("submit", event => {
     event.preventDefault();
     loadItems(true);

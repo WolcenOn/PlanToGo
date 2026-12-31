@@ -54,6 +54,16 @@ func validRadarCategory(category string) bool {
 	return false
 }
 
+const radarMaxRangeDays = 366
+
+func validRadarProvince(province string) bool {
+	switch province {
+	case "Almería", "Cádiz", "Córdoba", "Granada", "Huelva", "Jaén", "Málaga", "Sevilla", "Madrid":
+		return true
+	}
+	return false
+}
+
 func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	q := strings.TrimSpace(query.Get("q"))
@@ -63,6 +73,20 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 	}
 	region := query.Get("region")
 	province := query.Get("province")
+	provinces := []string{}
+	if raw := query.Get("provinces"); raw != "" {
+		provinces = strings.Split(raw, ",")
+		if len(provinces) > 9 || province != "" {
+			writeError(w, http.StatusBadRequest, "invalid provinces filter")
+			return
+		}
+		for _, p := range provinces {
+			if !validRadarProvince(p) {
+				writeError(w, http.StatusBadRequest, "invalid province")
+				return
+			}
+		}
+	}
 	locality := strings.TrimSpace(query.Get("locality"))
 	category := query.Get("category")
 	categories := []string{}
@@ -83,7 +107,7 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 	if from != "" || to != "" {
 		start, errStart := time.Parse("2006-01-02", from)
 		end, errEnd := time.Parse("2006-01-02", to)
-		if errStart != nil || errEnd != nil || end.Before(start) || end.Sub(start) > 62*24*time.Hour {
+		if errStart != nil || errEnd != nil || end.Before(start) || end.Sub(start) > (radarMaxRangeDays-1)*24*time.Hour {
 			writeError(w, http.StatusBadRequest, "invalid calendar date range")
 			return
 		}
@@ -98,9 +122,7 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 		}
 		days = n
 	}
-	switch province {
-	case "", "Almería", "Cádiz", "Córdoba", "Granada", "Huelva", "Jaén", "Málaga", "Sevilla", "Madrid":
-	default:
+	if province != "" && !validRadarProvince(province) {
 		writeError(w, http.StatusBadRequest, "invalid province")
 		return
 	}
@@ -133,7 +155,7 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 	// Preserve the old route, but never return articles or official publications.
 	if kind != "evento" {
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, http.StatusOK, map[string]any{"items": []radarItemResponse{}, "has_more": false, "catalogue_version": 3, "locality_search": true})
+		writeJSON(w, http.StatusOK, map[string]any{"items": []radarItemResponse{}, "has_more": false, "catalogue_version": 3, "locality_search": true, "multi_province_search": true, "range_search_days": radarMaxRangeDays})
 		return
 	}
 	rows, err := api.db.Query(r.Context(), `WITH clock AS (
@@ -149,6 +171,7 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 		AND ($1 = '' OR (i.search_vector || to_tsvector('spanish', i.venue) || to_tsvector('spanish', i.category) || to_tsvector('spanish', i.lineup_text) || to_tsvector('spanish', i.event_municipality)) @@ websearch_to_tsquery('spanish', $1))
 		AND ($2 = '' OR s.region=$2)
 		AND ($5 = '' OR COALESCE(NULLIF(i.event_province,''), s.province)=$5)
+		AND (cardinality($13::text[]) = 0 OR COALESCE(NULLIF(i.event_province,''), s.province)=ANY($13::text[]))
 		AND i.event_start IS NOT NULL AND (i.venue <> '' OR i.event_municipality <> '')
 		AND ($12 = '' OR strpos(translate(lower(i.event_municipality || ' ' || i.venue), 'áéíóúüñ', 'aeiouun'), translate(lower($12), 'áéíóúüñ', 'aeiouun')) > 0)
 		AND COALESCE(i.event_end, i.event_start) >= d.today
@@ -166,7 +189,7 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 		CASE WHEN i.category='espectaculo' THEN 1 ELSE 0 END,
 		CASE WHEN $1 = '' THEN 0 ELSE ts_rank(i.search_vector, websearch_to_tsquery('spanish', $1)) END DESC,
 		COALESCE(i.event_end, i.event_start), i.id DESC
-		LIMIT $3 OFFSET $4`, q, region, limit+1, offset, province, category, days, weekend, categories, from, to, locality)
+		LIMIT $3 OFFSET $4`, q, region, limit+1, offset, province, category, days, weekend, categories, from, to, locality, provinces)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not search radar catalogue")
 		return
@@ -192,7 +215,7 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 		items = items[:limit]
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "has_more": hasMore, "catalogue_version": 3, "locality_search": true})
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "has_more": hasMore, "catalogue_version": 3, "locality_search": true, "multi_province_search": true, "range_search_days": radarMaxRangeDays})
 }
 
 func (api *API) radarSources(w http.ResponseWriter, r *http.Request) {
@@ -225,5 +248,5 @@ func (api *API) radarSources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"sources": sources, "catalogue_version": 3, "locality_search": true})
+	writeJSON(w, http.StatusOK, map[string]any{"sources": sources, "catalogue_version": 3, "locality_search": true, "multi_province_search": true, "range_search_days": radarMaxRangeDays})
 }

@@ -42,6 +42,7 @@ jobs:
       - name: Check cultural calendar JavaScript
         run: |
           node --check docs/radar.js
+          node tests/radar-search.cjs
           node --check docs/radar-calendar.js
           node --check docs/calendar-day-page.js
       - name: Run tests
