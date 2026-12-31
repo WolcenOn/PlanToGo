@@ -26,10 +26,12 @@ type Source struct {
 }
 
 type feedResult struct {
-	items        []Item
-	etag         string
-	lastModified string
-	unchanged    bool
+	items            []Item
+	etag             string
+	lastModified     string
+	unchanged        bool
+	completeSnapshot bool
+	sourceUpdatedAt  *time.Time
 }
 
 func fetchFeed(ctx context.Context, client *http.Client, source Source) (feedResult, error) {
@@ -117,8 +119,8 @@ func run(ctx context.Context, db *pgxpool.Pool, logger *slog.Logger, interval ti
 
 	rows, err := conn.Query(ctx, `SELECT id, name, feed_url, kind, requires_cultural_match, etag, last_modified, adapter, event_topic
 		FROM radar_sources WHERE enabled AND kind='evento' AND ($1::double precision = 0 OR last_attempt_at IS NULL
-		OR last_attempt_at <= now() - GREATEST($1::double precision * INTERVAL '1 second', CASE WHEN adapter='cadiztourism' THEN INTERVAL '24 hours' WHEN adapter='clm' THEN INTERVAL '12 hours' ELSE INTERVAL '0 seconds' END))
-		ORDER BY last_attempt_at NULLS FIRST, CASE WHEN adapter IN ('cadiz','madrid','cadiztourism','clm') THEN 0 WHEN event_topic IN ('festival','concierto') THEN 1 WHEN event_topic IN ('espectaculos','fiesta','exposicion') THEN 2 WHEN event_topic='cine' THEN 3 ELSE 4 END, id`, interval.Seconds())
+		OR last_attempt_at <= now() - GREATEST($1::double precision * INTERVAL '1 second', CASE WHEN adapter='cadiztourism' THEN INTERVAL '24 hours' WHEN adapter IN ('clm','catalunya','kulturklik') THEN INTERVAL '12 hours' ELSE INTERVAL '0 seconds' END))
+		ORDER BY last_attempt_at NULLS FIRST, CASE WHEN adapter IN ('cadiz','madrid','cadiztourism','clm','catalunya','kulturklik') THEN 0 WHEN event_topic IN ('festival','concierto') THEN 1 WHEN event_topic IN ('espectaculos','fiesta','exposicion') THEN 2 WHEN event_topic='cine' THEN 3 ELSE 4 END, id`, interval.Seconds())
 	if err != nil {
 		return err
 	}
@@ -179,6 +181,10 @@ func syncSource(ctx context.Context, conn *pgxpool.Conn, client *http.Client, so
 		result, err = fetchCadizTourism(ctx, client, source)
 	case "clm":
 		result, err = fetchCLMAgenda(ctx, client, source)
+	case "catalunya":
+		result, err = fetchCatalunya(ctx, client, source)
+	case "kulturklik":
+		result, err = fetchKulturklik(ctx, client, source)
 	default:
 		result, err = fetchFeed(ctx, client, source)
 	}
@@ -194,13 +200,18 @@ func syncSource(ctx context.Context, conn *pgxpool.Conn, client *http.Client, so
 		return 0, err
 	}
 	defer tx.Rollback(ctx)
+	if result.completeSnapshot {
+		if _, err := tx.Exec(ctx, "UPDATE radar_items SET withdrawn=true WHERE source_id=$1 AND NOT withdrawn", source.ID); err != nil {
+			return 0, err
+		}
+	}
 	count := 0
 	for _, item := range result.items {
 		if source.RequiresCulturalMatch && !culturalMatch(item.Title) {
 			continue
 		}
 		kind := source.Kind
-		if source.Adapter == "clm" && item.Kind == "actividad" {
+		if (source.Adapter == "clm" || source.Adapter == "catalunya") && item.Kind == "actividad" {
 			kind = "actividad"
 		}
 		if kind == "normativa" && (strings.Contains(strings.ToLower(item.Title), "subvenciones") || strings.Contains(strings.ToLower(item.Title), "convocatoria")) {
@@ -209,7 +220,7 @@ func syncSource(ctx context.Context, conn *pgxpool.Conn, client *http.Client, so
 		_, err := tx.Exec(ctx, `INSERT INTO radar_items (source_id, url, title, summary, kind, published_at, event_start, event_end, category, venue, schedule, event_province, price_text, poster_url, ticket_url, lineup_text, details_checked_at, event_municipality)
 			VALUES ($1,$2,$3,$4,$5,$6,$7::text::date,$8::text::date,$9,$10,$11,$12,$13,$14,$15,$16,CASE WHEN $17::boolean THEN now() END,$18)
 			ON CONFLICT (url) DO UPDATE SET
-				title=CASE WHEN EXCLUDED.source_id LIKE 'clm-%' AND EXCLUDED.details_checked_at IS NULL AND radar_items.details_checked_at IS NOT NULL AND radar_items.kind=EXCLUDED.kind THEN radar_items.title ELSE EXCLUDED.title END, summary=EXCLUDED.summary, kind=EXCLUDED.kind,
+				withdrawn=false, title=CASE WHEN EXCLUDED.source_id LIKE 'clm-%' AND EXCLUDED.details_checked_at IS NULL AND radar_items.details_checked_at IS NOT NULL AND radar_items.kind=EXCLUDED.kind THEN radar_items.title ELSE EXCLUDED.title END, summary=EXCLUDED.summary, kind=EXCLUDED.kind,
 				published_at=COALESCE(EXCLUDED.published_at, radar_items.published_at), last_seen_at=now(),
 				event_start=EXCLUDED.event_start, event_end=EXCLUDED.event_end,
 				category=CASE WHEN EXCLUDED.details_checked_at IS NOT NULL THEN EXCLUDED.category
@@ -233,8 +244,8 @@ func syncSource(ctx context.Context, conn *pgxpool.Conn, client *http.Client, so
 		count++
 	}
 	_, err = tx.Exec(ctx, `UPDATE radar_sources SET etag=$2, last_modified=$3,
-		last_attempt_at=now(), last_success_at=now(), last_error=NULL WHERE id=$1`,
-		source.ID, result.etag, result.lastModified)
+		last_attempt_at=now(), last_success_at=now(), last_error=NULL, source_updated_at=COALESCE($4,source_updated_at) WHERE id=$1`,
+		source.ID, result.etag, result.lastModified, result.sourceUpdatedAt)
 	if err != nil {
 		return 0, err
 	}

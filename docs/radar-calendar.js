@@ -15,7 +15,7 @@
     escape: ["Escape room", "#9333ea"], realidadvirtual: ["Realidad virtual", "#0891b2"],
     turismoactivo: ["Turismo activo", "#ea580c"], visita: ["Visitas permanentes", "#64748b"]
   };
-  const places = ["Almería", "Cádiz", "Córdoba", "Granada", "Huelva", "Jaén", "Málaga", "Sevilla", "Madrid", "Albacete", "Ciudad Real", "Cuenca", "Guadalajara", "Toledo"];
+  const places = ["Almería", "Cádiz", "Córdoba", "Granada", "Huelva", "Jaén", "Málaga", "Sevilla", "Madrid", "Albacete", "Ciudad Real", "Cuenca", "Guadalajara", "Toledo", "Barcelona", "Girona", "Lleida", "Tarragona", "Álava", "Bizkaia", "Gipuzkoa"];
   const defaults = { enabled: false, area: "Andalucía", locality: "", categories: ["concierto", "festival", "monologo", "teatro", "cine", "feria", "fiesta", "exposicion"] };
   const api = String(window.APP_CONFIG?.API_BASE_URL || window.location.origin).replace(/\/$/, "");
   const storageKey = () => "plantogo.radar.calendar.v1:" + (state.profile?.email || "guest").toLowerCase();
@@ -54,7 +54,7 @@
       if (!value) return {...defaults};
       return {
         enabled: value.enabled === true,
-        area: ["Andalucía", "Castilla-La Mancha", "all", ...places].includes(value.area) ? value.area : defaults.area,
+        area: ["Andalucía", "Castilla-La Mancha", "Cataluña", "País Vasco", "all", ...places].includes(value.area) ? value.area : defaults.area,
         locality: typeof value.locality === "string" ? value.locality.trim().slice(0, 120) : "",
         categories: Array.isArray(value.categories) ? value.categories.filter(cat => Object.hasOwn(categories, cat)) : [...defaults.categories]
       };
@@ -101,7 +101,7 @@
   const intro = el("p", "radar-meta", "Elige qué planes sugeridos ver junto a tus planes. Los eventos no se añaden automáticamente; puedes guardarlos cuando quieras.");
   const areaLabel = el("label", "", "Zona que te interesa");
   const areaSelect = el("select"); areaSelect.name = "area";
-  for (const [value, text] of [["Andalucía", "Toda Andalucía"], ["Castilla-La Mancha", "Toda Castilla-La Mancha"], ...places.map(p => [p, p]), ["all", "Todas las fuentes de España"]]) {
+  for (const [value, text] of [["Andalucía", "Toda Andalucía"], ["Castilla-La Mancha", "Toda Castilla-La Mancha"], ["Cataluña", "Toda Cataluña"], ["País Vasco", "Todo País Vasco"], ...places.map(p => [p, p]), ["all", "Todas las fuentes de España"]]) {
     const option = el("option", "", text); option.value = value; areaSelect.append(option);
   }
   areaLabel.append(areaSelect);
@@ -280,7 +280,7 @@
     return [current, current];
   }
   function areaParams(params) {
-    if (["Andalucía", "Castilla-La Mancha"].includes(prefs.area)) params.set("region", prefs.area);
+    if (["Andalucía", "Castilla-La Mancha", "Cataluña", "País Vasco"].includes(prefs.area)) params.set("region", prefs.area);
     else if (prefs.area !== "all") params.set("province", prefs.area);
   }
   function paramsFor(from, to) {
@@ -297,7 +297,7 @@
       const response = await fetch(api + "/api/v1/radar/items?" + params, {cache: "no-store", signal});
       if (!response.ok) throw new Error("Agenda cultural no disponible");
       const data = await response.json();
-      if (data.catalogue_version !== 3 || (params.get("locality") && !data.locality_search)) throw new Error("El servidor todavía no está actualizado");
+      if (data.catalogue_version !== 3 || (params.get("locality") && !data.locality_search) || (["Cataluña", "País Vasco", "all", ...places.slice(14)].includes(prefs.area) && !data.regional_sources)) throw new Error("El servidor todavía no está actualizado");
       const page = Array.isArray(data.items) ? data.items : [];
       items.push(...page.filter(item => item.kind === "evento" && item.event_start && (item.venue || item.municipality) && prefs.categories.includes(item.category)));
       more = Boolean(data.has_more);
@@ -418,7 +418,7 @@
         const response = await fetch(api + "/api/v1/radar/items?" + params, {cache: "no-store"});
         if (!response.ok) throw new Error("Actividades no disponibles");
         const data = await response.json();
-        if (!data.flexible_activities || !data.clm_search) throw new Error("El servidor aún no está actualizado.");
+        if (!data.flexible_activities || !data.clm_search || (["Cataluña", "País Vasco", "all", ...places.slice(14)].includes(prefs.area) && !data.regional_sources)) throw new Error("El servidor aún no está actualizado.");
         if (request !== pageSequence || !panel.isConnected || dayPanelKey !== key) return;
         const items = (Array.isArray(data.items) ? data.items : []).filter(item => item.kind === "actividad" && !item.event_start);
         results.replaceChildren();

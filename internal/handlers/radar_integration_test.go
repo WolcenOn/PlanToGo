@@ -497,3 +497,57 @@ func TestRadarFlexibleActivitiesIntegration(t *testing.T) {
 		t.Fatal("activities should be reusable but idempotent per time slot")
 	}
 }
+
+func TestRegionalSourceQualityIntegration(t *testing.T) {
+	dsn := os.Getenv("RADAR_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("RADAR_TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	db, err := database.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := database.Migrate(ctx, db, "../../migrations"); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Exec(ctx, "DELETE FROM radar_items WHERE url LIKE 'https://example.org/quality-ci-%'")
+	_, err = db.Exec(ctx, `INSERT INTO radar_items (source_id,url,title,kind,event_start,event_end,category,venue,event_province,schedule,price_text,withdrawn)
+		VALUES ('catalunya-agenda','https://example.org/quality-ci-current','Quality fixture','evento',CURRENT_DATE+2,CURRENT_DATE+2,'concierto','Auditori','Girona','20 h','10 €',false),
+		('catalunya-agenda','https://example.org/quality-ci-withdrawn','Quality fixture','evento',CURRENT_DATE+2,CURRENT_DATE+2,'concierto','Auditori','Girona','20 h','10 €',true)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := NewRadarRouter(db, nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/radar/items?province=Girona&region=Catalu%C3%B1a&q=Quality", nil))
+	var response struct {
+		Items []radarItemResponse `json:"items"`
+	}
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &response) != nil || len(response.Items) != 1 || response.Items[0].URL != "https://example.org/quality-ci-current" {
+		t.Fatalf("withdrawn event leaked or provincial filter failed: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/radar/sources", nil))
+	var sources struct {
+		Sources []struct {
+			ID        string `json:"id"`
+			Events    int    `json:"events"`
+			Schedules int    `json:"with_schedule"`
+			Prices    int    `json:"with_price"`
+		} `json:"sources"`
+	}
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &sources) != nil {
+		t.Fatalf("source quality: %d %s", rec.Code, rec.Body.String())
+	}
+	for _, source := range sources.Sources {
+		if source.ID == "catalunya-agenda" {
+			if source.Events != 1 || source.Schedules != 1 || source.Prices != 1 {
+				t.Fatalf("incorrect source metrics: %+v", source)
+			}
+			return
+		}
+	}
+	t.Fatal("Catalunya source missing")
+}

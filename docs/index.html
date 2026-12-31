@@ -48,7 +48,7 @@
             <label class="radar-search-text">Municipio o lugar<input name="locality" maxlength="120" placeholder="Ej. Lebrija, Jerez"></label>
             <details class="radar-filter" id="radar-provinces">
               <summary>Provincias <span id="radar-province-count" class="radar-filter-count">8 seleccionadas</span></summary>
-              <div class="radar-presets"><button type="button" class="secondary-button" data-radar-provinces="andalucia">Andalucía</button><button type="button" class="secondary-button" data-radar-provinces="clm">Castilla-La Mancha</button><button type="button" class="secondary-button" data-radar-provinces="all">Todas las fuentes</button><button type="button" class="secondary-button" data-radar-provinces="none">Limpiar</button></div>
+              <div class="radar-presets"><button type="button" class="secondary-button" data-radar-provinces="andalucia">Andalucía</button><button type="button" class="secondary-button" data-radar-provinces="clm">Castilla-La Mancha</button><button type="button" class="secondary-button" data-radar-provinces="catalunya">Cataluña</button><button type="button" class="secondary-button" data-radar-provinces="euskadi">País Vasco</button><button type="button" class="secondary-button" data-radar-provinces="all">Todas las fuentes</button><button type="button" class="secondary-button" data-radar-provinces="none">Limpiar</button></div>
               <fieldset class="radar-filter-options"><legend class="radar-sr-only">Provincias disponibles</legend>
                 <label class="radar-filter-choice"><input type="checkbox" name="selectedProvince" value="Almería" checked>Almería</label>
                 <label class="radar-filter-choice"><input type="checkbox" name="selectedProvince" value="Cádiz" checked>Cádiz</label>
@@ -64,8 +64,15 @@
                 <label class="radar-filter-choice"><input type="checkbox" name="selectedProvince" value="Cuenca">Cuenca</label>
                 <label class="radar-filter-choice"><input type="checkbox" name="selectedProvince" value="Guadalajara">Guadalajara</label>
                 <label class="radar-filter-choice"><input type="checkbox" name="selectedProvince" value="Toledo">Toledo</label>
+                <label class="radar-filter-choice"><input type="checkbox" name="selectedProvince" value="Barcelona">Barcelona</label>
+                <label class="radar-filter-choice"><input type="checkbox" name="selectedProvince" value="Girona">Girona</label>
+                <label class="radar-filter-choice"><input type="checkbox" name="selectedProvince" value="Lleida">Lleida</label>
+                <label class="radar-filter-choice"><input type="checkbox" name="selectedProvince" value="Tarragona">Tarragona</label>
+                <label class="radar-filter-choice"><input type="checkbox" name="selectedProvince" value="Álava">Álava</label>
+                <label class="radar-filter-choice"><input type="checkbox" name="selectedProvince" value="Bizkaia">Bizkaia</label>
+                <label class="radar-filter-choice"><input type="checkbox" name="selectedProvince" value="Gipuzkoa">Gipuzkoa</label>
               </fieldset>
-              <p class="radar-filter-note">Fuentes de Andalucía, Madrid y Castilla-La Mancha. Si seleccionas todas las fuentes, también aparecerán los eventos sin provincia publicada.</p>
+              <p class="radar-filter-note">Fuentes de Andalucía, Madrid, Castilla-La Mancha, Cataluña y País Vasco. Si seleccionas todas las fuentes, también aparecerán los eventos sin provincia publicada.</p>
             </details>
             <details class="radar-filter" id="radar-categories">
               <summary>Categorías <span id="radar-category-count" class="radar-filter-count">Todas</span></summary>
@@ -129,8 +136,8 @@
 
   <dialog id="group-detail-dialog" class="dialog"><form id="group-detail-form"><div class="dialog-heading"><div><p class="eyebrow">Ficha del grupo</p><h2 id="group-detail-title">Grupo</h2></div><button id="close-group-detail" class="icon-button" type="button" aria-label="Cerrar">×</button></div><div class="form-grid"><label class="full-width">Nombre<input name="name" required maxlength="120"></label><label class="full-width">Descripción<textarea name="description" rows="3"></textarea></label></div><p id="group-detail-meta"></p><section class="group-members-section" aria-labelledby="group-members-title"><div class="section-heading"><div><p class="eyebrow">Integrantes</p><h3 id="group-members-title">Miembros del grupo</h3></div></div><div id="group-members-list" class="group-members-list"></div><p id="group-members-empty" class="empty-state">No hay miembros disponibles.</p></section><p id="group-detail-status" class="status" role="status"></p><div id="group-admin-actions" class="dialog-actions"><button id="delete-group" class="danger-button" type="button">Eliminar grupo</button><button class="primary-button" type="submit">Guardar cambios</button></div></form></dialog>
 
-  <script src="./config.js?v=12"></script><script src="./app.js?v=12" defer></script><script src="./dashboard-stability.js?v=38" defer></script><script src="./smart-modes.js?v=43" defer></script><script src="./plan-detail.js?v=12" defer></script><script src="./groups.js?v=12" defer></script><script src="./group-management.js?v=31" defer></script><script src="./recurrence-form-fix.js?v=18" defer></script><script src="./recurrence-editor-fix.js?v=15" defer></script><script src="./event-sharing.js?v=24" defer></script><script src="./group-invitations.js?v=24" defer></script><script src="./fixed-date-submit-fix.js?v=26" defer></script><script src="./pwa-install.js?v=37" defer></script>
-  <script src="./radar-calendar.js?v=3" defer></script>
-  <script src="./radar.js?v=8" defer></script>
+  <script src="./config.js?v=12"></script><script src="./app.js?v=12" defer></script><script src="./dashboard-stability.js?v=38" defer></script><script src="./smart-modes.js?v=43" defer></script><script src="./plan-detail.js?v=12" defer></script><script src="./groups.js?v=12" defer></script><script src="./group-management.js?v=31" defer></script><script src="./recurrence-form-fix.js?v=18" defer></script><script src="./recurrence-editor-fix.js?v=15" defer></script><script src="./event-sharing.js?v=24" defer></script><script src="./group-invitations.js?v=24" defer></script><script src="./fixed-date-submit-fix.js?v=26" defer></script><script src="./pwa-install.js?v=38" defer></script>
+  <script src="./radar-calendar.js?v=4" defer></script>
+  <script src="./radar.js?v=9" defer></script>
 </body>
 </html>

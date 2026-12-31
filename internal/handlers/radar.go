@@ -44,6 +44,7 @@ type radarItemResponse struct {
 	Ticket           string     `json:"ticket_url,omitempty"`
 	Lineup           string     `json:"lineup_text,omitempty"`
 	DetailsCheckedAt *time.Time `json:"details_checked_at,omitempty"`
+	SourceUpdatedAt  *time.Time `json:"source_updated_at,omitempty"`
 }
 
 func validRadarCategory(category string) bool {
@@ -58,7 +59,7 @@ const radarMaxRangeDays = 366
 
 func validRadarProvince(province string) bool {
 	switch province {
-	case "Almería", "Cádiz", "Córdoba", "Granada", "Huelva", "Jaén", "Málaga", "Sevilla", "Madrid", "Albacete", "Ciudad Real", "Cuenca", "Guadalajara", "Toledo":
+	case "Almería", "Cádiz", "Córdoba", "Granada", "Huelva", "Jaén", "Málaga", "Sevilla", "Madrid", "Albacete", "Ciudad Real", "Cuenca", "Guadalajara", "Toledo", "Barcelona", "Girona", "Lleida", "Tarragona", "Álava", "Bizkaia", "Gipuzkoa":
 		return true
 	}
 	return false
@@ -76,7 +77,7 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 	provinces := []string{}
 	if raw := query.Get("provinces"); raw != "" {
 		provinces = strings.Split(raw, ",")
-		if len(provinces) > 14 || province != "" {
+		if len(provinces) > 21 || province != "" {
 			writeError(w, http.StatusBadRequest, "invalid provinces filter")
 			return
 		}
@@ -148,14 +149,14 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 		offset = n
 	}
 	if utf8.RuneCountInString(q) > 160 || utf8.RuneCountInString(locality) > 120 || (kind != "" && kind != "noticia" && kind != "convocatoria" && kind != "normativa" && kind != "evento" && kind != "actividad" && kind != "ocio") ||
-		(region != "" && region != "Andalucía" && region != "España" && region != "Castilla-La Mancha") {
+		(region != "" && region != "Andalucía" && region != "España" && region != "Castilla-La Mancha" && region != "Cataluña" && region != "País Vasco") {
 		writeError(w, http.StatusBadRequest, "invalid radar filters")
 		return
 	}
 	// Preserve the old route, but never return articles or official publications.
 	if kind != "evento" && kind != "actividad" && kind != "ocio" {
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, http.StatusOK, map[string]any{"items": []radarItemResponse{}, "has_more": false, "catalogue_version": 3, "locality_search": true, "multi_province_search": true, "range_search_days": radarMaxRangeDays, "flexible_activities": true, "clm_search": true})
+		writeJSON(w, http.StatusOK, map[string]any{"items": []radarItemResponse{}, "has_more": false, "catalogue_version": 3, "locality_search": true, "multi_province_search": true, "range_search_days": radarMaxRangeDays, "flexible_activities": true, "clm_search": true, "regional_sources": true, "source_quality": true})
 		return
 	}
 	rows, err := api.db.Query(r.Context(), `WITH clock AS (
@@ -165,9 +166,9 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 	)
 	SELECT i.id::text, i.url, i.title, i.summary, i.kind,
 		s.name, s.region, COALESCE(NULLIF(i.event_province,''), s.province), i.published_at, i.first_seen_at, i.last_seen_at,
-		i.event_start::text, i.event_end::text, i.category, i.venue, i.schedule, i.price_text, i.poster_url, i.ticket_url, i.lineup_text, i.details_checked_at, i.event_municipality
+		i.event_start::text, i.event_end::text, i.category, i.venue, i.schedule, i.price_text, i.poster_url, i.ticket_url, i.lineup_text, i.details_checked_at, i.event_municipality, s.source_updated_at
 		FROM radar_items i JOIN radar_sources s ON s.id=i.source_id CROSS JOIN dates d
-		WHERE s.enabled AND s.kind='evento' AND i.kind IN ('evento','actividad')
+		WHERE s.enabled AND s.kind='evento' AND NOT i.withdrawn AND i.kind IN ('evento','actividad')
 		AND ($14 = 'ocio' OR i.kind=$14)
 		AND ($1 = '' OR (i.search_vector || to_tsvector('spanish', i.venue) || to_tsvector('spanish', i.category) || to_tsvector('spanish', i.lineup_text) || to_tsvector('spanish', i.event_municipality)) @@ websearch_to_tsquery('spanish', $1))
 		AND ($2 = '' OR s.region=$2)
@@ -177,7 +178,7 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 		AND ((i.kind='evento' AND i.event_start IS NOT NULL) OR (i.kind='actividad' AND i.event_start IS NULL))
 		AND ($12 = '' OR strpos(translate(lower(i.event_municipality || ' ' || i.venue), 'áéíóúüñ', 'aeiouun'), translate(lower($12), 'áéíóúüñ', 'aeiouun')) > 0)
 		AND (i.kind='actividad' OR COALESCE(i.event_end, i.event_start) >= d.today)
-		AND i.last_seen_at >= now() - INTERVAL '7 days'
+		AND i.last_seen_at >= now() - CASE WHEN s.adapter IN ('catalunya','kulturklik') THEN INTERVAL '48 hours' ELSE INTERVAL '7 days' END
 		AND ($6 = '' OR i.category=$6 OR ($6 NOT IN ('concierto','festival') AND s.event_topic=$6))
 		AND (i.kind='actividad' OR $7::int = 0 OR i.event_start <= d.today + $7::int - 1)
 		AND (cardinality($9::text[]) = 0 OR i.category = ANY($9::text[]))
@@ -202,7 +203,7 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 		var item radarItemResponse
 		if err := rows.Scan(&item.ID, &item.URL, &item.Title, &item.Summary, &item.Kind, &item.Source,
 			&item.Region, &item.Province, &item.PublishedAt, &item.FirstSeenAt, &item.LastSeenAt,
-			&item.StartDate, &item.EndDate, &item.Category, &item.Venue, &item.Schedule, &item.Price, &item.Poster, &item.Ticket, &item.Lineup, &item.DetailsCheckedAt, &item.Municipality); err != nil {
+			&item.StartDate, &item.EndDate, &item.Category, &item.Venue, &item.Schedule, &item.Price, &item.Poster, &item.Ticket, &item.Lineup, &item.DetailsCheckedAt, &item.Municipality, &item.SourceUpdatedAt); err != nil {
 			writeError(w, http.StatusInternalServerError, "could not read radar catalogue")
 			return
 		}
@@ -217,20 +218,43 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 		items = items[:limit]
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "has_more": hasMore, "catalogue_version": 3, "locality_search": true, "multi_province_search": true, "range_search_days": radarMaxRangeDays, "flexible_activities": true, "clm_search": true})
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "has_more": hasMore, "catalogue_version": 3, "locality_search": true, "multi_province_search": true, "range_search_days": radarMaxRangeDays, "flexible_activities": true, "clm_search": true, "regional_sources": true, "source_quality": true})
 }
 
 func (api *API) radarSources(w http.ResponseWriter, r *http.Request) {
 	type source struct {
-		ID          string     `json:"id"`
-		Name        string     `json:"name"`
-		Region      string     `json:"region"`
-		LastSuccess *time.Time `json:"last_success_at"`
-		Status      string     `json:"status"`
+		ID            string     `json:"id"`
+		Name          string     `json:"name"`
+		Region        string     `json:"region"`
+		LastSuccess   *time.Time `json:"last_success_at"`
+		LastAttempt   *time.Time `json:"last_attempt_at"`
+		SourceUpdated *time.Time `json:"source_updated_at,omitempty"`
+		Status        string     `json:"status"`
+		Events        int        `json:"events"`
+		Activities    int        `json:"activities"`
+		Schedules     int        `json:"with_schedule"`
+		Prices        int        `json:"with_price"`
+		Tickets       int        `json:"with_tickets"`
 	}
-	rows, err := api.db.Query(r.Context(), `SELECT id, name, region, last_success_at,
-		CASE WHEN last_error IS NOT NULL THEN 'error' WHEN last_success_at IS NULL THEN 'pending' ELSE 'ok' END
-		FROM radar_sources WHERE enabled AND kind='evento' ORDER BY name`)
+	rows, err := api.db.Query(r.Context(), `SELECT s.id, s.name, s.region, s.last_success_at, s.last_attempt_at, s.source_updated_at,
+		CASE WHEN s.last_error IS NOT NULL THEN 'error' WHEN s.last_success_at IS NULL THEN 'pending'
+			WHEN s.last_success_at < now() - INTERVAL '48 hours' THEN 'stale'
+			WHEN counts.events + counts.activities = 0 THEN 'empty' ELSE 'ok' END,
+		counts.events, counts.activities, counts.schedules, counts.prices, counts.tickets
+		FROM radar_sources s
+		CROSS JOIN LATERAL (
+			SELECT COUNT(*) FILTER (WHERE i.kind='evento') AS events,
+				COUNT(*) FILTER (WHERE i.kind='actividad') AS activities,
+				COUNT(*) FILTER (WHERE i.schedule<>'') AS schedules,
+				COUNT(*) FILTER (WHERE i.price_text<>'') AS prices,
+				COUNT(*) FILTER (WHERE i.ticket_url<>'') AS tickets
+			FROM radar_items i WHERE i.source_id=s.id AND NOT i.withdrawn
+				AND (i.venue<>'' OR i.event_municipality<>'')
+				AND ((i.kind='evento' AND i.event_start IS NOT NULL AND COALESCE(i.event_end,i.event_start)>=(now() AT TIME ZONE 'Europe/Madrid')::date)
+					OR (i.kind='actividad' AND i.event_start IS NULL))
+				AND i.last_seen_at >= now() - CASE WHEN s.adapter IN ('catalunya','kulturklik') THEN INTERVAL '48 hours' ELSE INTERVAL '7 days' END
+		) counts
+		WHERE s.enabled AND s.kind='evento' ORDER BY s.name`)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not load radar sources")
 		return
@@ -239,7 +263,7 @@ func (api *API) radarSources(w http.ResponseWriter, r *http.Request) {
 	sources := make([]source, 0)
 	for rows.Next() {
 		var s source
-		if err := rows.Scan(&s.ID, &s.Name, &s.Region, &s.LastSuccess, &s.Status); err != nil {
+		if err := rows.Scan(&s.ID, &s.Name, &s.Region, &s.LastSuccess, &s.LastAttempt, &s.SourceUpdated, &s.Status, &s.Events, &s.Activities, &s.Schedules, &s.Prices, &s.Tickets); err != nil {
 			writeError(w, http.StatusInternalServerError, "could not read radar sources")
 			return
 		}
@@ -250,5 +274,5 @@ func (api *API) radarSources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"sources": sources, "catalogue_version": 3, "locality_search": true, "multi_province_search": true, "range_search_days": radarMaxRangeDays, "flexible_activities": true, "clm_search": true})
+	writeJSON(w, http.StatusOK, map[string]any{"sources": sources, "catalogue_version": 3, "locality_search": true, "multi_province_search": true, "range_search_days": radarMaxRangeDays, "flexible_activities": true, "clm_search": true, "regional_sources": true, "source_quality": true})
 }
