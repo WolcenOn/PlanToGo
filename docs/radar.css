@@ -88,3 +88,5 @@
 #radar-search [hidden],#radar-view-toolbar[hidden]{display:none!important}
 @media(max-width:580px){#radar-search{grid-template-columns:1fr}.radar-submit{justify-self:stretch}.radar-filter-options{gap:.2rem .5rem}.radar-date-range{grid-template-columns:1fr 1fr}}
 @media(max-width:360px){.radar-filter-options,.radar-date-range{grid-template-columns:1fr}}
+
+.radar-scope-note{grid-column:1/-1;padding:0}.radar-flexible-tag{background:#dcfce7;color:#166534;border-radius:99px;padding:.3rem .6rem;font-weight:700}.radar-flexible-item{border-left:3px solid #15803d}

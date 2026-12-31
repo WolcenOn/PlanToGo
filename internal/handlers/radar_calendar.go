@@ -71,7 +71,7 @@ func (api *API) addRadarPlan(w http.ResponseWriter, r *http.Request) {
 	// Existing users use the app's established email-based profile mechanism.
 	// An existing linked plan makes retries idempotent, including on another device.
 	var planID string
-	err = tx.QueryRow(ctx, "SELECT id::text FROM plans WHERE created_by=$1 AND radar_item_id=$2", userID, eventID).Scan(&planID)
+	err = tx.QueryRow(ctx, "SELECT id::text FROM plans WHERE created_by=$1 AND radar_item_id=$2 AND NOT radar_reusable", userID, eventID).Scan(&planID)
 	if err == nil {
 		writeJSON(w, http.StatusOK, map[string]any{"id": planID, "already_added": true})
 		return
@@ -81,10 +81,10 @@ func (api *API) addRadarPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var title, venue, sourceURL, ticket, price, schedule, category, start, end, sourceName string
-	err = tx.QueryRow(ctx, `SELECT i.title,COALESCE(NULLIF(i.venue,''),i.event_municipality),i.url,i.ticket_url,i.price_text,i.schedule,i.category,i.event_start::text,COALESCE(i.event_end,i.event_start)::text,s.name
-		FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE i.id=$1 AND s.enabled AND s.kind='evento' AND i.kind='evento' AND (i.venue<>'' OR i.event_municipality<>'')
-		AND i.event_start IS NOT NULL AND COALESCE(i.event_end,i.event_start)>=(now() AT TIME ZONE 'Europe/Madrid')::date AND i.last_seen_at>=now()-INTERVAL '7 days'`, eventID).Scan(&title, &venue, &sourceURL, &ticket, &price, &schedule, &category, &start, &end, &sourceName)
+	var title, venue, sourceURL, ticket, price, schedule, category, start, end, sourceName, kind string
+	err = tx.QueryRow(ctx, `SELECT i.title,COALESCE(NULLIF(i.venue,''),i.event_municipality),i.url,i.ticket_url,i.price_text,i.schedule,i.category,COALESCE(i.event_start::text,''),COALESCE(COALESCE(i.event_end,i.event_start)::text,''),s.name,i.kind
+		FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE i.id=$1 AND s.enabled AND s.kind='evento' AND i.kind IN ('evento','actividad') AND (i.venue<>'' OR i.event_municipality<>'')
+		AND ((i.kind='evento' AND i.event_start IS NOT NULL AND COALESCE(i.event_end,i.event_start)>=(now() AT TIME ZONE 'Europe/Madrid')::date) OR (i.kind='actividad' AND i.event_start IS NULL)) AND i.last_seen_at>=now()-INTERVAL '7 days'`, eventID).Scan(&title, &venue, &sourceURL, &ticket, &price, &schedule, &category, &start, &end, &sourceName, &kind)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "event no longer available")
 		return
@@ -93,12 +93,17 @@ func (api *API) addRadarPlan(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not read event")
 		return
 	}
-	if input.Date < start || input.Date > end || input.Date < time.Now().In(zone).Format("2006-01-02") {
+	reusable := kind == "actividad"
+	if input.Date < time.Now().In(zone).Format("2006-01-02") || (!reusable && (input.Date < start || input.Date > end)) {
 		writeError(w, http.StatusBadRequest, "choose a day within the announced event dates")
 		return
 	}
 	var description []string
-	description = append(description, "Evento del Radar Cultural · "+sourceName, "Fechas anunciadas: "+start+" – "+end)
+	if reusable {
+		description = append(description, "Actividad flexible del Radar · "+sourceName, "Fecha y hora elegidas por ti; no es una reserva. Confirma disponibilidad, horario y precio con la fuente.")
+	} else {
+		description = append(description, "Evento del Radar Cultural · "+sourceName, "Fechas anunciadas: "+start+" – "+end)
+	}
 	if schedule != "" {
 		description = append(description, "Horario publicado: "+schedule)
 	}
@@ -112,11 +117,11 @@ func (api *API) addRadarPlan(w http.ResponseWriter, r *http.Request) {
 	if runes := []rune(title); len(runes) > 160 {
 		title = string(runes[:159]) + "…"
 	}
-	err = tx.QueryRow(ctx, `INSERT INTO plans(title,description,type,status,confirmed_date,location_name,created_by,radar_item_id,radar_category)
-		VALUES($1,$2,'fixed','confirmed',$3,$4,$5,$6,$7) ON CONFLICT(created_by,radar_item_id) DO NOTHING RETURNING id::text`, title, strings.Join(description, "\n"), confirmed, venue, userID, eventID, category).Scan(&planID)
+	err = tx.QueryRow(ctx, `INSERT INTO plans(title,description,type,status,confirmed_date,location_name,created_by,radar_item_id,radar_category,radar_reusable)
+		VALUES($1,$2,'fixed','confirmed',$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING RETURNING id::text`, title, strings.Join(description, "\n"), confirmed, venue, userID, eventID, category, reusable).Scan(&planID)
 	// The unique index also handles simultaneous requests from separate tabs.
 	if errors.Is(err, pgx.ErrNoRows) {
-		err = tx.QueryRow(ctx, "SELECT id::text FROM plans WHERE created_by=$1 AND radar_item_id=$2", userID, eventID).Scan(&planID)
+		err = tx.QueryRow(ctx, "SELECT id::text FROM plans WHERE created_by=$1 AND radar_item_id=$2 AND radar_reusable=$3 AND (NOT radar_reusable OR confirmed_date=$4)", userID, eventID, reusable, confirmed).Scan(&planID)
 		if err == nil {
 			if err := tx.Commit(ctx); err != nil {
 				writeError(w, http.StatusInternalServerError, "could not create plan")

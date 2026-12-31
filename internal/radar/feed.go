@@ -20,6 +20,7 @@ import (
 const maxFeedBytes = 4 << 20
 
 type Item struct {
+	Kind         string
 	URL          string
 	Title        string
 	Summary      string

@@ -426,3 +426,74 @@ func TestRadarMultiProvinceRangeIntegration(t *testing.T) {
 		t.Fatalf("legacy single province filter failed: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestRadarFlexibleActivitiesIntegration(t *testing.T) {
+	dsn := os.Getenv("RADAR_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("RADAR_TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	db, err := database.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := database.Migrate(ctx, db, "../../migrations"); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Exec(ctx, "DELETE FROM radar_items WHERE url LIKE 'https://example.org/radar-flex-ci-%'")
+	email := "radar-flex-ci@example.org"
+	defer db.Exec(ctx, "DELETE FROM users WHERE email=$1", email)
+	defer db.Exec(ctx, "DELETE FROM plans WHERE created_by IN (SELECT id FROM users WHERE email=$1)", email)
+	var id, first, second string
+	err = db.QueryRow(ctx, `INSERT INTO radar_items (source_id,url,title,kind,category,venue,event_municipality,schedule)
+		VALUES ('clm-albacete','https://example.org/radar-flex-ci-activity','FlexCI Escape','actividad','escape','Sala CI','Albacete','Consultar')
+		RETURNING id::text,((now() AT TIME ZONE 'Europe/Madrid')::date+3)::text,((now() AT TIME ZONE 'Europe/Madrid')::date+11)::text`).Scan(&id, &first, &second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(ctx, `INSERT INTO radar_items (source_id,url,title,kind,event_start,event_end,category,venue)
+		VALUES ('clm-albacete','https://example.org/radar-flex-ci-event','FlexCI Concierto','evento',$1::text::date,$1::text::date,'concierto','Teatro CI')`, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := NewRadarRouter(db, nil)
+	search := func(kind, from string, want int) []radarItemResponse {
+		t.Helper()
+		params := url.Values{"region": {"Castilla-La Mancha"}, "provinces": {"Albacete,Cuenca"}, "q": {"FlexCI"}, "kind": {kind}, "from": {from}, "to": {from}}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/radar/items?"+params.Encode(), nil))
+		var output struct {
+			Items []radarItemResponse `json:"items"`
+			Flex  bool                `json:"flexible_activities"`
+		}
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &output) != nil || !output.Flex || len(output.Items) != want {
+			t.Fatalf("unexpected %s results: %d %s", kind, rec.Code, rec.Body.String())
+		}
+		return output.Items
+	}
+	if items := search("evento", first, 1); items[0].Kind != "evento" {
+		t.Fatal("flexible items must not appear in agenda")
+	}
+	if items := search("actividad", second, 1); items[0].Kind != "actividad" || items[0].StartDate != nil || items[0].EndDate != nil {
+		t.Fatal("activity must not have artificial dates")
+	}
+	search("ocio", first, 2)
+	add := func(day string, status int) string {
+		t.Helper()
+		body, _ := json.Marshal(addRadarPlanRequest{CreatorName: "Flexible CI", CreatorEmail: email, Date: day, Time: "11:00"})
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/radar/items/"+id+"/add-to-calendar", bytes.NewReader(body)))
+		var result struct {
+			ID string `json:"id"`
+		}
+		if rec.Code != status || json.Unmarshal(rec.Body.Bytes(), &result) != nil || result.ID == "" {
+			t.Fatalf("unexpected import: %d %s", rec.Code, rec.Body.String())
+		}
+		return result.ID
+	}
+	a := add(first, http.StatusCreated)
+	if add(first, http.StatusOK) != a || add(second, http.StatusCreated) == a {
+		t.Fatal("activities should be reusable but idempotent per time slot")
+	}
+}

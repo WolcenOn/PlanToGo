@@ -48,7 +48,7 @@ type radarItemResponse struct {
 
 func validRadarCategory(category string) bool {
 	switch category {
-	case "", "concierto", "festival", "monologo", "teatro", "cine", "flamenco", "espectaculo", "exposicion", "fiesta", "feria", "familiar", "gastronomia", "mercado":
+	case "", "concierto", "festival", "monologo", "teatro", "cine", "flamenco", "espectaculo", "exposicion", "fiesta", "feria", "familiar", "gastronomia", "mercado", "senderismo", "paintball", "escape", "realidadvirtual", "turismoactivo", "visita":
 		return true
 	}
 	return false
@@ -58,7 +58,7 @@ const radarMaxRangeDays = 366
 
 func validRadarProvince(province string) bool {
 	switch province {
-	case "Almería", "Cádiz", "Córdoba", "Granada", "Huelva", "Jaén", "Málaga", "Sevilla", "Madrid":
+	case "Almería", "Cádiz", "Córdoba", "Granada", "Huelva", "Jaén", "Málaga", "Sevilla", "Madrid", "Albacete", "Ciudad Real", "Cuenca", "Guadalajara", "Toledo":
 		return true
 	}
 	return false
@@ -76,7 +76,7 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 	provinces := []string{}
 	if raw := query.Get("provinces"); raw != "" {
 		provinces = strings.Split(raw, ",")
-		if len(provinces) > 9 || province != "" {
+		if len(provinces) > 14 || province != "" {
 			writeError(w, http.StatusBadRequest, "invalid provinces filter")
 			return
 		}
@@ -92,7 +92,7 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 	categories := []string{}
 	if raw := query.Get("categories"); raw != "" {
 		categories = strings.Split(raw, ",")
-		if len(categories) > 13 {
+		if len(categories) > 19 {
 			writeError(w, http.StatusBadRequest, "too many categories")
 			return
 		}
@@ -147,15 +147,15 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 		}
 		offset = n
 	}
-	if utf8.RuneCountInString(q) > 160 || utf8.RuneCountInString(locality) > 120 || (kind != "" && kind != "noticia" && kind != "convocatoria" && kind != "normativa" && kind != "evento") ||
-		(region != "" && region != "Andalucía" && region != "España") {
+	if utf8.RuneCountInString(q) > 160 || utf8.RuneCountInString(locality) > 120 || (kind != "" && kind != "noticia" && kind != "convocatoria" && kind != "normativa" && kind != "evento" && kind != "actividad" && kind != "ocio") ||
+		(region != "" && region != "Andalucía" && region != "España" && region != "Castilla-La Mancha") {
 		writeError(w, http.StatusBadRequest, "invalid radar filters")
 		return
 	}
 	// Preserve the old route, but never return articles or official publications.
-	if kind != "evento" {
+	if kind != "evento" && kind != "actividad" && kind != "ocio" {
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, http.StatusOK, map[string]any{"items": []radarItemResponse{}, "has_more": false, "catalogue_version": 3, "locality_search": true, "multi_province_search": true, "range_search_days": radarMaxRangeDays})
+		writeJSON(w, http.StatusOK, map[string]any{"items": []radarItemResponse{}, "has_more": false, "catalogue_version": 3, "locality_search": true, "multi_province_search": true, "range_search_days": radarMaxRangeDays, "flexible_activities": true, "clm_search": true})
 		return
 	}
 	rows, err := api.db.Query(r.Context(), `WITH clock AS (
@@ -167,29 +167,31 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 		s.name, s.region, COALESCE(NULLIF(i.event_province,''), s.province), i.published_at, i.first_seen_at, i.last_seen_at,
 		i.event_start::text, i.event_end::text, i.category, i.venue, i.schedule, i.price_text, i.poster_url, i.ticket_url, i.lineup_text, i.details_checked_at, i.event_municipality
 		FROM radar_items i JOIN radar_sources s ON s.id=i.source_id CROSS JOIN dates d
-		WHERE s.enabled AND s.kind='evento' AND i.kind='evento'
+		WHERE s.enabled AND s.kind='evento' AND i.kind IN ('evento','actividad')
+		AND ($14 = 'ocio' OR i.kind=$14)
 		AND ($1 = '' OR (i.search_vector || to_tsvector('spanish', i.venue) || to_tsvector('spanish', i.category) || to_tsvector('spanish', i.lineup_text) || to_tsvector('spanish', i.event_municipality)) @@ websearch_to_tsquery('spanish', $1))
 		AND ($2 = '' OR s.region=$2)
 		AND ($5 = '' OR COALESCE(NULLIF(i.event_province,''), s.province)=$5)
 		AND (cardinality($13::text[]) = 0 OR COALESCE(NULLIF(i.event_province,''), s.province)=ANY($13::text[]))
-		AND i.event_start IS NOT NULL AND (i.venue <> '' OR i.event_municipality <> '')
+		AND (i.venue <> '' OR i.event_municipality <> '')
+		AND ((i.kind='evento' AND i.event_start IS NOT NULL) OR (i.kind='actividad' AND i.event_start IS NULL))
 		AND ($12 = '' OR strpos(translate(lower(i.event_municipality || ' ' || i.venue), 'áéíóúüñ', 'aeiouun'), translate(lower($12), 'áéíóúüñ', 'aeiouun')) > 0)
-		AND COALESCE(i.event_end, i.event_start) >= d.today
+		AND (i.kind='actividad' OR COALESCE(i.event_end, i.event_start) >= d.today)
 		AND i.last_seen_at >= now() - INTERVAL '7 days'
 		AND ($6 = '' OR i.category=$6 OR ($6 NOT IN ('concierto','festival') AND s.event_topic=$6))
-		AND ($7::int = 0 OR i.event_start <= d.today + $7::int - 1)
+		AND (i.kind='actividad' OR $7::int = 0 OR i.event_start <= d.today + $7::int - 1)
 		AND (cardinality($9::text[]) = 0 OR i.category = ANY($9::text[]))
-		AND (NULLIF($10,'')::date IS NULL OR COALESCE(i.event_end,i.event_start) >= NULLIF($10,'')::date)
-		AND (NULLIF($11,'')::date IS NULL OR i.event_start <= NULLIF($11,'')::date)
-		AND (NOT $8::boolean OR (i.event_start <= d.today + (7-d.dow)
+		AND (i.kind='actividad' OR NULLIF($10,'')::date IS NULL OR COALESCE(i.event_end,i.event_start) >= NULLIF($10,'')::date)
+		AND (i.kind='actividad' OR NULLIF($11,'')::date IS NULL OR i.event_start <= NULLIF($11,'')::date)
+		AND (i.kind='actividad' OR NOT $8::boolean OR (i.event_start <= d.today + (7-d.dow)
 			AND COALESCE(i.event_end, i.event_start) >= d.today + GREATEST(5-d.dow, 0)))
-		ORDER BY CASE WHEN i.title ILIKE 'programación de actividades%' THEN 1 ELSE 0 END,
+		ORDER BY ROW_NUMBER() OVER (PARTITION BY i.kind ORDER BY CASE WHEN i.title ILIKE 'programación de actividades%' THEN 1 ELSE 0 END,
 		CASE WHEN COALESCE(i.event_end, i.event_start)-i.event_start > 30 THEN 1 ELSE 0 END,
 		GREATEST(i.event_start, d.today) ASC,
 		CASE WHEN i.category='espectaculo' THEN 1 ELSE 0 END,
 		CASE WHEN $1 = '' THEN 0 ELSE ts_rank(i.search_vector, websearch_to_tsquery('spanish', $1)) END DESC,
-		COALESCE(i.event_end, i.event_start), i.id DESC
-		LIMIT $3 OFFSET $4`, q, region, limit+1, offset, province, category, days, weekend, categories, from, to, locality, provinces)
+		COALESCE(i.event_end, i.event_start), i.id DESC), i.kind
+		LIMIT $3 OFFSET $4`, q, region, limit+1, offset, province, category, days, weekend, categories, from, to, locality, provinces, kind)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not search radar catalogue")
 		return
@@ -215,7 +217,7 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 		items = items[:limit]
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "has_more": hasMore, "catalogue_version": 3, "locality_search": true, "multi_province_search": true, "range_search_days": radarMaxRangeDays})
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "has_more": hasMore, "catalogue_version": 3, "locality_search": true, "multi_province_search": true, "range_search_days": radarMaxRangeDays, "flexible_activities": true, "clm_search": true})
 }
 
 func (api *API) radarSources(w http.ResponseWriter, r *http.Request) {
@@ -248,5 +250,5 @@ func (api *API) radarSources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"sources": sources, "catalogue_version": 3, "locality_search": true, "multi_province_search": true, "range_search_days": radarMaxRangeDays})
+	writeJSON(w, http.StatusOK, map[string]any{"sources": sources, "catalogue_version": 3, "locality_search": true, "multi_province_search": true, "range_search_days": radarMaxRangeDays, "flexible_activities": true, "clm_search": true})
 }
