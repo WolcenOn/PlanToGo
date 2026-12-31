@@ -403,26 +403,65 @@
     requestAnimationFrame(() => {queue = false; refresh();});
   }
 
+  function flexibleDayPanel(key, request) {
+    const panel = el("section", "radar-flexible-day");
+    panel.append(el("h3", "", "Completa tu día"));
+    const note = el("p", "radar-meta", "Actividades sin fecha fija en " + (prefs.area === "all" ? "todas las zonas" : prefs.area) + (prefs.locality ? " · " + prefs.locality : "") + ". Comprueba la apertura y disponibilidad.");
+    const results = el("div", "radar-flexible-day-results");
+    const find = button("Buscar actividades para este día", "secondary-button", async () => {
+      find.disabled = true;
+      results.replaceChildren(el("p", "radar-meta", "Buscando actividades…"));
+      try {
+        const params = new URLSearchParams({kind: "actividad", limit: "20"});
+        areaParams(params);
+        if (prefs.locality) params.set("locality", prefs.locality);
+        const response = await fetch(api + "/api/v1/radar/items?" + params, {cache: "no-store"});
+        if (!response.ok) throw new Error("Actividades no disponibles");
+        const data = await response.json();
+        if (!data.flexible_activities || !data.clm_search) throw new Error("El servidor aún no está actualizado.");
+        if (request !== pageSequence || !panel.isConnected || dayPanelKey !== key) return;
+        const items = (Array.isArray(data.items) ? data.items : []).filter(item => item.kind === "actividad" && !item.event_start);
+        results.replaceChildren();
+        if (!items.length) results.append(el("p", "radar-meta", "No hay actividades flexibles en esta zona. Prueba otras provincias en Descubrir."));
+        for (const item of items) {
+          const entry = el("div", "radar-flexible-day-item");
+          entry.append(el("strong", "", item.title), el("p", "radar-meta", [label(item.category), item.municipality || item.province, item.schedule || "Horario: consulta la fuente"].filter(Boolean).join(" · ")));
+          entry.append(button("Añadir a este día", "secondary-button", () => openEvent(item, key)));
+          results.append(entry);
+        }
+        if (data.has_more) results.append(el("p", "radar-meta", "Hay más actividades en Descubrir."));
+      } catch (error) {
+        if (panel.isConnected && request === pageSequence) results.replaceChildren(el("p", "radar-meta", error.message || "Actividades no disponibles."));
+      } finally {find.disabled = false;}
+    });
+    panel.append(note, find, results);
+    return panel;
+  }
+
   async function renderDay(key) {
     dayPanelKey = key;
     syncProfile();
     const page = document.getElementById("day-plans-view");
     if (!page) return;
     page.querySelector(".radar-day-panel")?.remove();
-    if (!prefs.enabled || !prefs.categories.length || !state.profile?.email) return;
-    const panel = el("section", "radar-day-panel");
-    panel.append(el("h3", "", "Sugerencias culturales"));
-    page.append(panel);
     const request = ++pageSequence;
+    if (!state.profile?.email || (!(prefs.enabled && prefs.categories.length) && key < todayKey())) return;
+    const panel = el("section", "radar-day-panel");
+    page.append(panel);
+    if (key >= todayKey()) panel.append(flexibleDayPanel(key, request));
+    if (!prefs.enabled || !prefs.categories.length) return;
+    const agenda = el("div", "radar-day-agenda");
+    agenda.append(el("h3", "", "Sugerencias culturales"));
+    panel.append(agenda);
     try {
       const data = cached && key >= cached.from && key <= cached.to && Date.now() - cached.at < 5*60*1000
         ? cached : await fetchEvents(paramsFor(key, key));
       if (request !== pageSequence || !panel.isConnected || dayPanelKey !== key) return;
       const list = perDay(data.items, key);
-      panel.replaceChildren(el("h3", "", "Sugerencias culturales"));
-      if (!list.length) panel.append(el("p", "radar-meta", "No hay sugerencias para este día."));
-      list.forEach(item => panel.append(miniEvent(item, key)));
-    } catch {if (panel.isConnected) panel.append(el("p", "radar-meta", "Agenda cultural no disponible."));}
+      agenda.replaceChildren(el("h3", "", "Sugerencias culturales"));
+      if (!list.length) agenda.append(el("p", "radar-meta", "No hay sugerencias para este día."));
+      list.forEach(item => agenda.append(miniEvent(item, key)));
+    } catch {if (panel.isConnected) agenda.append(el("p", "radar-meta", "Agenda cultural no disponible."));}
   }
   function refreshOpenDay() {
     const view = document.getElementById("day-plans-view");
