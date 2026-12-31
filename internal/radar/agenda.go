@@ -264,6 +264,8 @@ func fetchAgenda(ctx context.Context, client *http.Client, source Source) (feedR
 	timeout := 20 * time.Second
 	if musicTopic(source.EventTopic) {
 		timeout = 45 * time.Second
+	} else if source.EventTopic == "fiesta" || source.EventTopic == "exposicion" {
+		timeout = 35 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -272,11 +274,11 @@ func fetchAgenda(ctx context.Context, client *http.Client, source Source) (feedR
 	pageLimit := agendaPageLimit
 	if musicTopic(source.EventTopic) {
 		pageLimit = 12
-	} else if source.EventTopic != "espectaculos" {
+	} else if source.EventTopic != "espectaculos" && source.EventTopic != "fiesta" && source.EventTopic != "exposicion" {
 		pageLimit = 3
 	}
 	for page := 0; page < pageLimit; page++ {
-		if page > 0 && musicTopic(source.EventTopic) {
+		if page > 0 && (musicTopic(source.EventTopic) || source.EventTopic == "fiesta" || source.EventTopic == "exposicion") {
 			select {
 			case <-ctx.Done():
 				return feedResult{}, ctx.Err()

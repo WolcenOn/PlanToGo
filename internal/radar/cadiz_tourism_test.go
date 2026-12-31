@@ -56,8 +56,8 @@ func TestCadizTourismFacts(t *testing.T) {
 }
 
 func TestLiveCadizTourism(t *testing.T) {
-	if os.Getenv("RADAR_TEST_LIVE_AGENDA") != "1" {
-		t.Skip("live provincial agenda check not requested")
+	if os.Getenv("RADAR_TEST_CADIZ_TOURISM") != "1" {
+		t.Skip("optional provincial agenda check; obtain access approval first")
 	}
 	client := newFeedClient()
 	defer client.CloseIdleConnections()

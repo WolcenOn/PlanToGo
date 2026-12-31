@@ -305,7 +305,7 @@ func TestRadarLocalFeriaIntegration(t *testing.T) {
 	}
 	var id, start string
 	err = db.QueryRow(ctx, `INSERT INTO radar_items (source_id,url,title,kind,event_start,event_end,category,event_municipality)
-		VALUES ('cadiz-turismo-eventos','https://example.org/radar-local-ci','LocalCI Feria','evento',(now() AT TIME ZONE 'Europe/Madrid')::date+5,(now() AT TIME ZONE 'Europe/Madrid')::date+7,'feria','Sanlúcar de Barrameda') RETURNING id::text,event_start::text`).Scan(&id, &start)
+		VALUES ('agenda-fiesta-cadiz','https://example.org/radar-local-ci','LocalCI Feria','evento',(now() AT TIME ZONE 'Europe/Madrid')::date+5,(now() AT TIME ZONE 'Europe/Madrid')::date+7,'feria','Sanlúcar de Barrameda') RETURNING id::text,event_start::text`).Scan(&id, &start)
 	if err != nil {
 		t.Fatal(err)
 	}
