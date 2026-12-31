@@ -10,9 +10,12 @@
     cine: ["Cine", "#0f766e"], flamenco: ["Flamenco", "#b91c1c"],
     exposicion: ["Exposiciones", "#0369a1"], feria: ["Ferias", "#b45309"], fiesta: ["Fiestas y romerías", "#a16207"],
     familiar: ["Familia", "#15803d"], gastronomia: ["Gastronomía", "#9a3412"],
-    mercado: ["Mercados", "#4d7c0f"], espectaculo: ["Espectáculos", "#475569"]
+    mercado: ["Mercados", "#4d7c0f"], espectaculo: ["Espectáculos", "#475569"],
+    senderismo: ["Senderismo", "#166534"], paintball: ["Paintball", "#854d0e"],
+    escape: ["Escape room", "#9333ea"], realidadvirtual: ["Realidad virtual", "#0891b2"],
+    turismoactivo: ["Turismo activo", "#ea580c"], visita: ["Visitas permanentes", "#64748b"]
   };
-  const places = ["Almería", "Cádiz", "Córdoba", "Granada", "Huelva", "Jaén", "Málaga", "Sevilla", "Madrid"];
+  const places = ["Almería", "Cádiz", "Córdoba", "Granada", "Huelva", "Jaén", "Málaga", "Sevilla", "Madrid", "Albacete", "Ciudad Real", "Cuenca", "Guadalajara", "Toledo"];
   const defaults = { enabled: false, area: "Andalucía", locality: "", categories: ["concierto", "festival", "monologo", "teatro", "cine", "feria", "fiesta", "exposicion"] };
   const api = String(window.APP_CONFIG?.API_BASE_URL || window.location.origin).replace(/\/$/, "");
   const storageKey = () => "plantogo.radar.calendar.v1:" + (state.profile?.email || "guest").toLowerCase();
@@ -51,7 +54,7 @@
       if (!value) return {...defaults};
       return {
         enabled: value.enabled === true,
-        area: ["Andalucía", "all", ...places].includes(value.area) ? value.area : defaults.area,
+        area: ["Andalucía", "Castilla-La Mancha", "all", ...places].includes(value.area) ? value.area : defaults.area,
         locality: typeof value.locality === "string" ? value.locality.trim().slice(0, 120) : "",
         categories: Array.isArray(value.categories) ? value.categories.filter(cat => Object.hasOwn(categories, cat)) : [...defaults.categories]
       };
@@ -98,7 +101,7 @@
   const intro = el("p", "radar-meta", "Elige qué planes sugeridos ver junto a tus planes. Los eventos no se añaden automáticamente; puedes guardarlos cuando quieras.");
   const areaLabel = el("label", "", "Zona que te interesa");
   const areaSelect = el("select"); areaSelect.name = "area";
-  for (const [value, text] of [["Andalucía", "Toda Andalucía"], ...places.map(p => [p, p]), ["all", "Todas las fuentes de España"]]) {
+  for (const [value, text] of [["Andalucía", "Toda Andalucía"], ["Castilla-La Mancha", "Toda Castilla-La Mancha"], ...places.map(p => [p, p]), ["all", "Todas las fuentes de España"]]) {
     const option = el("option", "", text); option.value = value; areaSelect.append(option);
   }
   areaLabel.append(areaSelect);
@@ -107,7 +110,7 @@
   localityLabel.append(localityInput);
   const enabledLabel = el("label", "radar-calendar-toggle");
   const enabled = el("input"); enabled.type = "checkbox"; enabled.name = "enabled";
-  enabledLabel.append(enabled, document.createTextNode(" Mostrar sugerencias en el calendario"));
+  enabledLabel.append(enabled, document.createTextNode(" Mostrar eventos con fecha en el calendario"));
   const categorySet = el("fieldset", "radar-category-set");
   categorySet.append(el("legend", "", "Categorías"));
   for (const [key, [text, hue]] of Object.entries(categories)) {
@@ -197,7 +200,8 @@
     detailContent.replaceChildren();
     const title = el("h3", "", item.title || "Evento cultural");
     const tag = el("span", "radar-culture-label", label(item.category)); tag.style.setProperty("--culture-color", color(item.category));
-    const dates = item.event_start === item.event_end || !item.event_end ? item.event_start : item.event_start + " – " + item.event_end;
+    const flexible = item.kind === "actividad";
+    const dates = flexible ? "Actividad sin fecha fija" : item.event_start === item.event_end || !item.event_end ? item.event_start : item.event_start + " – " + item.event_end;
     detailContent.append(tag, title, el("p", "", dates + " · " + eventLocation(item)), el("p", "radar-meta", "Fuente: " + item.source));
     if (!item.venue && item.municipality) detailContent.append(el("p", "radar-meta", "Recinto no especificado; consulta la fuente original."));
     if (item.event_end && item.event_end !== item.event_start) detailContent.append(el("p", "radar-meta", "Periodo anunciado: comprueba qué días y horas hay actividades."));
@@ -207,16 +211,16 @@
     const links = el("div", "radar-actions");
     for (const a of [sourceLink(item.url, "Fuente original"), sourceLink(item.ticket_url, "Entradas"), sourceLink(item.poster_url, "Ver cartel")]) if (a) links.append(a);
     detailContent.append(links);
-    const existing = ownSaved(item)?.id || localSaved.get(item.id);
+    const existing = flexible ? null : ownSaved(item)?.id || localSaved.get(item.id);
     importForm.hidden = Boolean(existing) || !state.profile?.email;
     if (existing) detailContent.append(button("Ya añadido · Ver mi plan", "primary-button", () => { detail.close(); if (typeof openPlanDetail === "function") openPlanDetail(existing); }));
     if (!state.profile?.email) detailContent.append(el("p", "", "Configura primero tu perfil de PlanToGo para añadir el evento a tus planes."));
-    const from = item.event_start > todayKey() ? item.event_start : todayKey();
-    const to = item.event_end || item.event_start;
+    const from = !flexible && item.event_start > todayKey() ? item.event_start : todayKey();
+    const to = flexible ? "" : item.event_end || item.event_start;
     dateInput.min = from; dateInput.max = to;
-    dateInput.value = suggestedDay && suggestedDay >= from && suggestedDay <= to ? suggestedDay : from;
-    timeInput.value = knownTime(item.schedule);
-    timeNote.textContent = timeInput.value ? "Comprueba la hora publicada antes de guardarlo." : "No se ha identificado una hora única. Elige la hora para tu plan; comprueba el horario en la fuente.";
+    dateInput.value = suggestedDay && suggestedDay >= from && (!to || suggestedDay <= to) ? suggestedDay : from;
+    timeInput.value = flexible ? "" : knownTime(item.schedule);
+    timeNote.textContent = flexible ? "Elige una hora y comprueba el horario y disponibilidad. Añadir a tu calendario no es reservar." : timeInput.value ? "Comprueba la hora publicada antes de guardarlo." : "No se ha identificado una hora única. Elige la hora para tu plan; comprueba el horario en la fuente.";
     importStatus.textContent = "";
     importSubmit.disabled = false;
     detail.showModal();
@@ -236,7 +240,7 @@
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.id) throw new Error(data.error || "No se pudo añadir. Comprueba que Railway esté actualizado.");
       if (profile !== storageKey()) {detail.close(); return;}
-      localSaved.set(item.id, data.id);
+      if (item.kind !== "actividad") localSaved.set(item.id, data.id);
       importForm.hidden = true;
       detailContent.append(el("p", "radar-calendar-added", data.already_added ? "Este evento ya estaba en tus planes." : "Añadido a tus planes."));
       detailContent.append(button("Ver mi plan", "primary-button", () => {detail.close(); if (typeof openPlanDetail === "function") openPlanDetail(data.id);}));
@@ -251,13 +255,16 @@
   function refreshSavedButtons() {
     for (const id of localSaved.keys()) if (ownSaved({id})) localSaved.delete(id);
     radar.querySelectorAll("[data-radar-add]").forEach(node => {
+      if (node.dataset.radarReusable === "true") {node.textContent = "Añadir al día"; return;}
       const item = {id: node.dataset.radarAdd};
       node.textContent = ownSaved(item) || localSaved.has(item.id) ? "Ver mi plan" : "Añadir a mi calendario";
     });
   }
-  function addButton(item) {
-    const node = button(ownSaved(item) || localSaved.has(item.id) ? "Ver mi plan" : "Añadir a mi calendario", "secondary-button radar-link", () => openEvent(item));
+  function addButton(item, suggestedDay) {
+    const flexible = item.kind === "actividad";
+    const node = button(flexible ? "Añadir al día" : ownSaved(item) || localSaved.has(item.id) ? "Ver mi plan" : "Añadir a mi calendario", "secondary-button radar-link", () => openEvent(item, suggestedDay));
     node.dataset.radarAdd = item.id;
+    node.dataset.radarReusable = String(flexible);
     return node;
   }
   function visibleRange() {
@@ -273,7 +280,7 @@
     return [current, current];
   }
   function areaParams(params) {
-    if (prefs.area === "Andalucía") params.set("region", "Andalucía");
+    if (["Andalucía", "Castilla-La Mancha"].includes(prefs.area)) params.set("region", prefs.area);
     else if (prefs.area !== "all") params.set("province", prefs.area);
   }
   function paramsFor(from, to) {

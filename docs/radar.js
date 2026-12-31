@@ -7,7 +7,7 @@
   const more = section.querySelector("#radar-more");
   const sourceStatus = section.querySelector("#radar-source-status");
   const sourceList = section.querySelector("#radar-source-list");
-  const categories = {concierto: "Concierto", festival: "Festival", monologo: "Humor y monólogos", teatro: "Teatro y artes escénicas", cine: "Cine", flamenco: "Flamenco", espectaculo: "Espectáculo", exposicion: "Exposición", feria: "Feria", fiesta: "Fiestas y tradiciones", familiar: "Plan en familia", gastronomia: "Gastronomía", mercado: "Mercadillo"};
+  const categories = {concierto: "Concierto", festival: "Festival", monologo: "Humor y monólogos", teatro: "Teatro y artes escénicas", cine: "Cine", flamenco: "Flamenco", espectaculo: "Espectáculo", exposicion: "Exposición", feria: "Feria", fiesta: "Fiestas y tradiciones", familiar: "Plan en familia", gastronomia: "Gastronomía", mercado: "Mercadillo", senderismo: "Senderismo", paintball: "Paintball", escape: "Escape room", realidadvirtual: "Realidad virtual", turismoactivo: "Turismo activo", visita: "Visita permanente"};
   const limit = 30;
   let offset = 0;
   let sequence = 0;
@@ -55,7 +55,7 @@
   function searchParams() {
     const provinces = selected(provinceInputs);
     if (!provinces.length) throw Error("Selecciona al menos una provincia.");
-    const params = new URLSearchParams({kind: "evento"});
+    const params = new URLSearchParams({kind: form.elements.scope.value});
     if (form.elements.q.value.trim()) params.set("q", form.elements.q.value.trim());
     if (form.elements.locality.value.trim()) params.set("locality", form.elements.locality.value.trim());
     if (provinces.length === 1) params.set("province", provinces[0]);
@@ -95,9 +95,11 @@
   }
 
   function renderItem(item) {
-    const card = element("article", "radar-item");
+    const flexible = item.kind === "actividad";
+    const card = element("article", flexible ? "radar-item radar-flexible-item" : "radar-item");
     const badges = element("div", "radar-tags");
     badges.append(element("span", "radar-tag", categories[item.category] || "Plan"), element("span", "radar-region", item.province || item.region));
+    if (flexible) badges.append(element("span", "radar-flexible-tag", "Sin fecha fija"));
     const title = element("h3", "", item.title || "Sin título");
     card.append(badges, title);
     const start = date(item.event_start);
@@ -109,6 +111,7 @@
     if (item.venue && item.venue !== item.municipality) card.append(element("p", "radar-venue", item.venue));
     if (!item.venue && item.municipality) card.append(element("p", "radar-meta", "Recinto no especificado; consulta la fuente."));
     if (item.schedule) card.append(element("p", "radar-meta", item.schedule));
+    if (flexible) card.append(element("p", "radar-meta", "Elige día y hora; consulta apertura y reserva con la fuente."));
     if (item.price_text) {
       card.append(element("p", "radar-price", item.price_text));
     } else if (item.category === "concierto" || item.category === "festival") {
@@ -119,7 +122,7 @@
       lineup.append(element("strong", "", "Artistas anunciados: "), document.createTextNode(item.lineup_text));
       card.append(lineup);
     }
-    card.append(element("p", "radar-meta", "Fuente: " + item.source));
+    card.append(element("p", "radar-meta", "Fuente: " + item.source + (item.last_seen_at ? " · Consultado: " + date(item.last_seen_at) : "")));
     if (item.summary) card.append(element("p", "radar-summary", item.summary));
     const actions = element("div", "radar-actions");
     for (const [raw, label, style] of [
@@ -135,7 +138,7 @@
       link.rel = "noopener noreferrer";
       actions.append(link);
     }
-    if (window.PlanRadarCalendar) actions.append(window.PlanRadarCalendar.addButton(item));
+    if (window.PlanRadarCalendar) actions.append(window.PlanRadarCalendar.addButton(item, filters.get("from") || undefined));
     if (actions.childElementCount) card.append(actions);
     return card;
   }
@@ -144,18 +147,18 @@
     const groups = new Map();
     const threshold = filters.get("from") || todayKey();
     for (const item of shownItems) {
-      const start = item.event_start.slice(0, 10);
-      const key = groupBy === "province" ? (item.province || "Provincia sin precisar") : (start < threshold ? "" : start);
+      const start = item.event_start ? item.event_start.slice(0, 10) : "~flex";
+      const key = groupBy === "province" ? (item.province || "Provincia sin precisar") : (start === "~flex" ? start : start < threshold ? "" : start);
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(item);
     }
     const ordered = [...groups.entries()].sort(([a],[b]) => groupBy === "province" ? a.localeCompare(b, "es") : a.localeCompare(b));
     const nodes = ordered.map(([key, items]) => {
       const group = element("section", "radar-result-group");
-      const heading = element("h3", "radar-group-title", groupBy === "province" ? key : key ? date(key) : "Ya iniciados al comienzo del periodo");
+      const heading = element("h3", "radar-group-title", groupBy === "province" ? key : key === "~flex" ? "Actividades flexibles · elige el día" : key ? date(key) : "Ya iniciados al comienzo del periodo");
       heading.append(element("span", "radar-group-count", items.length + (items.length === 1 ? " plan" : " planes")));
       const cards = element("div", "radar-group-grid");
-      for (const item of [...items].sort((a,b) => a.event_start.localeCompare(b.event_start) || a.title.localeCompare(b.title, "es"))) cards.append(renderItem(item));
+      for (const item of [...items].sort((a,b) => (a.event_start || "9999").localeCompare(b.event_start || "9999") || a.title.localeCompare(b.title, "es"))) cards.append(renderItem(item));
       group.append(heading, cards);
       return group;
     });
@@ -215,12 +218,12 @@
       const data = await response.json();
       if (requestId !== sequence) return;
       if (data.catalogue_version !== 3 || (params.get("locality") && !data.locality_search) ||
-          (params.has("provinces") && !data.multi_province_search) || (params.has("from") && !data.range_search_days)) {
+          (params.has("provinces") && !data.multi_province_search) || !data.flexible_activities || !data.clm_search || (params.has("from") && !data.range_search_days)) {
         status.textContent = "La agenda de ocio está pendiente de actualización en el servidor. No se mostrarán noticias ni publicaciones antiguas.";
         return;
       }
       const rawItems = Array.isArray(data.items) ? data.items : [];
-      const items = rawItems.filter(item => item.kind === "evento" && date(item.event_start) && (item.venue || item.municipality));
+      const items = rawItems.filter(item => (item.kind === "evento" && params.get("kind") !== "actividad" && date(item.event_start) || item.kind === "actividad" && !item.event_start && params.get("kind") !== "evento") && (item.venue || item.municipality));
       const known = new Set(shownItems.map(item => item.id));
       for (const item of items) if (!known.has(item.id)) { shownItems.push(item); known.add(item.id); }
       offset += rawItems.length;
@@ -238,7 +241,7 @@
   for (const input of [...provinceInputs, ...categoryInputs]) input.addEventListener("change", updateFilterCounts);
   for (const button of form.querySelectorAll("[data-radar-provinces]")) button.addEventListener("click", () => {
     const preset = button.dataset.radarProvinces;
-    for (const input of provinceInputs) input.checked = preset === "all" || (preset === "andalucia" && input.value !== "Madrid");
+    for (const input of provinceInputs) input.checked = preset === "all" || (preset === "andalucia" && ["Almería","Cádiz","Córdoba","Granada","Huelva","Jaén","Málaga","Sevilla"].includes(input.value)) || (preset === "clm" && ["Albacete","Ciudad Real","Cuenca","Guadalajara","Toledo"].includes(input.value));
     updateFilterCounts();
   });
   form.querySelector("#radar-all-categories").addEventListener("click", () => {

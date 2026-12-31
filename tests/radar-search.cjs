@@ -11,9 +11,9 @@ class El {
   get childElementCount(){return this.children.length}
   fire(type){this.listeners[type]?.({preventDefault(){}})}
 }
-const inputs=['Almería','Cádiz','Córdoba','Granada','Huelva','Jaén','Málaga','Sevilla','Madrid'].map((p,i)=>{const e=new El('input',p);e.checked=i<8;return e});
+const inputs=['Almería','Cádiz','Córdoba','Granada','Huelva','Jaén','Málaga','Sevilla','Madrid','Albacete','Ciudad Real','Cuenca','Guadalajara','Toledo'].map((p,i)=>{const e=new El('input',p);e.checked=i<8;return e});
 const cats=['concierto','festival','teatro'].map(c=>new El('input',c));
-const form=new El('form'); form.elements={q:new El(),locality:new El(),when:new El('select','30'),from:new El(),to:new El()};
+const form=new El('form'); form.elements={q:new El(),locality:new El(),when:new El('select','30'),scope:new El('select','evento'),from:new El(),to:new El()};
 const presets=['andalucia','all','none'].map(p=>{const e=new El('button');e.dataset.radarProvinces=p;return e});
 const groups=['date','province'].map(p=>{const e=new El('button');e.dataset.radarGroup=p;return e});
 const clear=new El('button');form.querySelectorAll=s=>s.includes('selectedProvince')?inputs:s.includes('selectedCategory')?cats:presets;form.querySelector=()=>clear;
@@ -26,7 +26,7 @@ const plus=n=>new Date(Date.parse(today+'T00:00:00Z')+n*86400000).toISOString().
 let calls=[];let page=0;
 const evt=(id,province,category,start)=>({id,province,category,event_start:start,event_end:start,kind:'evento',venue:'Recinto',source:'Prueba',title:'Evento '+id});
 const fetch=async u=>{const url=new URL(u);if(url.pathname.endsWith('/sources'))return {ok:true,json:async()=>({catalogue_version:3,sources:[]})};
-calls.push(url.searchParams);page++;return {ok:true,json:async()=>({catalogue_version:3,multi_province_search:true,locality_search:true,range_search_days:366,has_more:page===1,items:page===1?[evt('1','Cádiz','concierto',plus(5)),evt('2','Sevilla','festival',plus(8))]:[evt('3','Cádiz','festival',plus(8))]})}};
+calls.push(url.searchParams);page++;return {ok:true,json:async()=>({catalogue_version:3,multi_province_search:true,locality_search:true,range_search_days:366,flexible_activities:true,clm_search:true,has_more:page===1,items:url.searchParams.get('kind')==='actividad'?[{id:'flex',province:'Cádiz',category:'escape',kind:'actividad',venue:'Sala',source:'Prueba',title:'Escape de prueba',schedule:'Consultar'}]:page===1?[evt('1','Cádiz','concierto',plus(5)),evt('2','Sevilla','festival',plus(8))]:[evt('3','Cádiz','festival',plus(8))]})}};
 const context={document,window:{location:{origin:'https://test.example'},PlanRadarCalendar:{addButton:()=>new El('button')}},URL,URLSearchParams,AbortController,fetch,Intl,Date,Map,Set,console};
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../docs/radar.js'),'utf8'),context);
 const tick=()=>new Promise(r=>setImmediate(r));
@@ -39,5 +39,6 @@ presets[2].fire('click');inputs[1].checked=true;inputs[7].checked=true;cats[0].c
 form.elements.when.value='custom';form.elements.when.fire('change');form.elements.from.value=plus(1);form.elements.to.value=plus(180);form.fire('submit');await tick();
 assert.equal(calls[2].get('provinces'),'Cádiz,Sevilla');assert.equal(calls[2].get('categories'),'concierto,festival');assert.equal(calls[2].get('from'),plus(1));assert.equal(calls[2].get('to'),plus(180));assert.equal(calls[2].has('days'),false);
 form.elements.to.value=plus(500);form.fire('submit');await tick();assert.equal(calls.length,3);assert.equal(elements['#radar-filter-error'].hidden,false);
+form.elements.to.value=plus(180);form.elements.scope.value='actividad';groups[0].fire('click');form.fire('submit');await tick();assert.equal(calls[3].get('kind'),'actividad');assert.match(elements['#radar-results'].children[0].children[0].textContent,/Actividades/);
 console.log('PASS: multi-province, categories, date range, grouping without refetch, pagination and invalid range');
 })().catch(err=>{console.error(err);process.exitCode=1});
