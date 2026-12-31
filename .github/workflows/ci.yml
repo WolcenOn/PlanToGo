@@ -54,4 +54,4 @@ jobs:
         continue-on-error: true
         env:
           RADAR_TEST_LIVE_AGENDA: '1'
-        run: go test ./internal/radar -run '^TestLive(OfficialAgenda|MunicipalSources|CLM)$' -v -count=1
+        run: go test ./internal/radar -run '^TestLive(OfficialAgenda|MunicipalSources|CLM|RegionalSources)$' -v -count=1

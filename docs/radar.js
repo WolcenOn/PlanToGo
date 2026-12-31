@@ -9,6 +9,11 @@
   const sourceList = section.querySelector("#radar-source-list");
   const categories = {concierto: "Concierto", festival: "Festival", monologo: "Humor y monólogos", teatro: "Teatro y artes escénicas", cine: "Cine", flamenco: "Flamenco", espectaculo: "Espectáculo", exposicion: "Exposición", feria: "Feria", fiesta: "Fiestas y tradiciones", familiar: "Plan en familia", gastronomia: "Gastronomía", mercado: "Mercadillo", senderismo: "Senderismo", paintball: "Paintball", escape: "Escape room", realidadvirtual: "Realidad virtual", turismoactivo: "Turismo activo", visita: "Visita permanente"};
   const limit = 30;
+  const regionalProvinces = ["Barcelona", "Girona", "Lleida", "Tarragona", "Álava", "Bizkaia", "Gipuzkoa"];
+  const sourceCatalogues = {
+    "catalunya-agenda": "https://analisi.transparenciacatalunya.cat/d/rhpv-yr4f",
+    "euskadi-kulturklik": "https://opendata.euskadi.eus/catalogo/-/kulturklik-agenda-cultural/"
+  };
   let offset = 0;
   let sequence = 0;
   let activeRequest;
@@ -123,6 +128,7 @@
       card.append(lineup);
     }
     card.append(element("p", "radar-meta", "Fuente: " + item.source + (item.last_seen_at ? " · Consultado: " + date(item.last_seen_at) : "")));
+    if (item.source_updated_at) card.append(element("p", "radar-meta", "Actualización del catálogo original: " + date(item.source_updated_at)));
     if (item.summary) card.append(element("p", "radar-summary", item.summary));
     const actions = element("div", "radar-actions");
     for (const [raw, label, style] of [
@@ -175,10 +181,23 @@
       const sources = Array.isArray(data.sources) ? data.sources : [];
       const ok = sources.filter(item => item.status === "ok").length;
       const errors = sources.filter(item => item.status === "error").length;
-      sourceStatus.textContent = sources.length + " fuentes configuradas · " + ok + " actualizadas" + (errors ? " · " + errors + " con incidencias" : "");
+      const empty = sources.filter(item => item.status === "empty").length;
+      const stale = sources.filter(item => item.status === "stale").length;
+      const pending = sources.filter(item => item.status === "pending").length;
+      sourceStatus.textContent = sources.length + " canales configurados · " + ok + (data.source_quality ? " con planes vigentes" : " actualizados") + (errors ? " · " + errors + " con incidencias" : "") + (empty ? " · " + empty + " sin planes vigentes" : "") + (stale ? " · " + stale + " sin consulta reciente" : "") + (pending ? " · " + pending + " pendientes" : "");
       sourceList.replaceChildren(...sources.map(item => {
-        const label = item.status === "ok" ? "Última consulta: " + (date(item.last_success_at) || "sin fecha") : item.status === "error" ? "Incidencia de actualización" : "Pendiente de primera consulta";
-        return element("li", "", item.name + " — " + label);
+        const labels = {ok: "Consultada", error: "Incidencia de actualización", empty: "Sin planes vigentes", stale: "Sin consulta reciente", pending: "Pendiente de primera consulta"};
+        const row = element("li", "", item.name + " — " + (labels[item.status] || "Estado desconocido"));
+        if (item.last_success_at) row.append(element("p", "radar-meta", "Última consulta correcta: " + new Date(item.last_success_at).toLocaleString("es-ES", {timeZone: "Europe/Madrid"})));
+        if (item.source_updated_at) row.append(element("p", "radar-meta", "Actualización publicada: " + new Date(item.source_updated_at).toLocaleString("es-ES", {timeZone: "Europe/Madrid"})));
+        if (item.last_attempt_at && item.status === "error") row.append(element("p", "radar-meta", "Último intento: " + new Date(item.last_attempt_at).toLocaleString("es-ES", {timeZone: "Europe/Madrid"})));
+        if (data.source_quality) row.append(element("p", "radar-meta", item.events + " eventos · " + item.activities + " actividades · " + item.with_schedule + " con horario · " + item.with_price + " con precio/disponibilidad · " + item.with_tickets + " con entradas"));
+        if (sourceCatalogues[item.id]) {
+          const link = element("a", "radar-link", "Catálogo original y condiciones");
+          link.href = sourceCatalogues[item.id]; link.target = "_blank"; link.rel = "noopener noreferrer";
+          row.append(link);
+        }
+        return row;
       }));
     } catch {
       sourceStatus.textContent = "Estado de las fuentes no disponible.";
@@ -216,9 +235,11 @@
         throw Error("El catálogo cultural no está disponible. Inténtalo más tarde.");
       }
       const data = await response.json();
+      const chosenProvinces = (params.get("provinces") || params.get("province") || "").split(",");
+      const needsRegional = chosenProvinces.some(p => regionalProvinces.includes(p)) || (!params.has("provinces") && !params.has("province"));
       if (requestId !== sequence) return;
       if (data.catalogue_version !== 3 || (params.get("locality") && !data.locality_search) ||
-          (params.has("provinces") && !data.multi_province_search) || !data.flexible_activities || !data.clm_search || (params.has("from") && !data.range_search_days)) {
+          (params.has("provinces") && !data.multi_province_search) || !data.flexible_activities || !data.clm_search || (needsRegional && !data.regional_sources) || (params.has("from") && !data.range_search_days)) {
         status.textContent = "La agenda de ocio está pendiente de actualización en el servidor. No se mostrarán noticias ni publicaciones antiguas.";
         return;
       }
@@ -241,7 +262,7 @@
   for (const input of [...provinceInputs, ...categoryInputs]) input.addEventListener("change", updateFilterCounts);
   for (const button of form.querySelectorAll("[data-radar-provinces]")) button.addEventListener("click", () => {
     const preset = button.dataset.radarProvinces;
-    for (const input of provinceInputs) input.checked = preset === "all" || (preset === "andalucia" && ["Almería","Cádiz","Córdoba","Granada","Huelva","Jaén","Málaga","Sevilla"].includes(input.value)) || (preset === "clm" && ["Albacete","Ciudad Real","Cuenca","Guadalajara","Toledo"].includes(input.value));
+    for (const input of provinceInputs) input.checked = preset === "all" || (preset === "andalucia" && ["Almería","Cádiz","Córdoba","Granada","Huelva","Jaén","Málaga","Sevilla"].includes(input.value)) || (preset === "clm" && ["Albacete","Ciudad Real","Cuenca","Guadalajara","Toledo"].includes(input.value)) || (preset === "catalunya" && regionalProvinces.slice(0,4).includes(input.value)) || (preset === "euskadi" && regionalProvinces.slice(4).includes(input.value));
     updateFilterCounts();
   });
   form.querySelector("#radar-all-categories").addEventListener("click", () => {

@@ -83,8 +83,8 @@ func (api *API) addRadarPlan(w http.ResponseWriter, r *http.Request) {
 
 	var title, venue, sourceURL, ticket, price, schedule, category, start, end, sourceName, kind string
 	err = tx.QueryRow(ctx, `SELECT i.title,COALESCE(NULLIF(i.venue,''),i.event_municipality),i.url,i.ticket_url,i.price_text,i.schedule,i.category,COALESCE(i.event_start::text,''),COALESCE(COALESCE(i.event_end,i.event_start)::text,''),s.name,i.kind
-		FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE i.id=$1 AND s.enabled AND s.kind='evento' AND i.kind IN ('evento','actividad') AND (i.venue<>'' OR i.event_municipality<>'')
-		AND ((i.kind='evento' AND i.event_start IS NOT NULL AND COALESCE(i.event_end,i.event_start)>=(now() AT TIME ZONE 'Europe/Madrid')::date) OR (i.kind='actividad' AND i.event_start IS NULL)) AND i.last_seen_at>=now()-INTERVAL '7 days'`, eventID).Scan(&title, &venue, &sourceURL, &ticket, &price, &schedule, &category, &start, &end, &sourceName, &kind)
+		FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE i.id=$1 AND NOT i.withdrawn AND s.enabled AND s.kind='evento' AND i.kind IN ('evento','actividad') AND (i.venue<>'' OR i.event_municipality<>'')
+		AND ((i.kind='evento' AND i.event_start IS NOT NULL AND COALESCE(i.event_end,i.event_start)>=(now() AT TIME ZONE 'Europe/Madrid')::date) OR (i.kind='actividad' AND i.event_start IS NULL)) AND i.last_seen_at>=now()-CASE WHEN s.adapter IN ('catalunya','kulturklik') THEN INTERVAL '48 hours' ELSE INTERVAL '7 days' END`, eventID).Scan(&title, &venue, &sourceURL, &ticket, &price, &schedule, &category, &start, &end, &sourceName, &kind)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "event no longer available")
 		return
