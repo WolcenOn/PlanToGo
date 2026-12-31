@@ -37,6 +37,8 @@ type Item struct {
 	Ticket       string
 	Lineup       string
 	DetailsKnown bool
+	Website      string
+	Showtime     *time.Time
 }
 
 type feedDocument struct {

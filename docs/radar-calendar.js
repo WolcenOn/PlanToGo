@@ -201,7 +201,7 @@
     const title = el("h3", "", item.title || "Evento cultural");
     const tag = el("span", "radar-culture-label", label(item.category)); tag.style.setProperty("--culture-color", color(item.category));
     const flexible = item.kind === "actividad";
-    const dates = flexible ? "Actividad sin fecha fija" : item.event_start === item.event_end || !item.event_end ? item.event_start : item.event_start + " – " + item.event_end;
+    const dates = flexible ? (item.cinema_venue ? "Cine / sala · sin sesión asignada" : "Actividad sin fecha fija") : item.event_start === item.event_end || !item.event_end ? item.event_start : item.event_start + " – " + item.event_end;
     detailContent.append(tag, title, el("p", "", dates + " · " + eventLocation(item)), el("p", "radar-meta", "Fuente: " + item.source));
     if (!item.venue && item.municipality) detailContent.append(el("p", "radar-meta", "Recinto no especificado; consulta la fuente original."));
     if (item.event_end && item.event_end !== item.event_start) detailContent.append(el("p", "radar-meta", "Periodo anunciado: comprueba qué días y horas hay actividades."));
@@ -209,8 +209,9 @@
     if (item.price_text) detailContent.append(el("p", "radar-price", item.price_text));
     if (item.lineup_text) detailContent.append(el("p", "", item.lineup_text));
     const links = el("div", "radar-actions");
-    for (const a of [sourceLink(item.url, "Fuente original"), sourceLink(item.ticket_url, "Entradas"), sourceLink(item.poster_url, "Ver cartel")]) if (a) links.append(a);
+    for (const a of [sourceLink(item.url === item.website_url ? "" : item.url, "Fuente original"), sourceLink(item.website_url, "Web / cartelera oficial"), sourceLink(item.ticket_url, "Entradas"), sourceLink(item.poster_url, "Ver cartel")]) if (a) links.append(a);
     detailContent.append(links);
+    if (item.source_attribution) detailContent.append(el("p", "radar-meta", item.source_attribution + " · Selección y formato adaptados por PlanToGo."));
     const existing = flexible ? null : ownSaved(item)?.id || localSaved.get(item.id);
     importForm.hidden = Boolean(existing) || !state.profile?.email;
     if (existing) detailContent.append(button("Ya añadido · Ver mi plan", "primary-button", () => { detail.close(); if (typeof openPlanDetail === "function") openPlanDetail(existing); }));
@@ -220,7 +221,9 @@
     dateInput.min = from; dateInput.max = to;
     dateInput.value = suggestedDay && suggestedDay >= from && (!to || suggestedDay <= to) ? suggestedDay : from;
     timeInput.value = flexible ? "" : knownTime(item.schedule);
-    timeNote.textContent = flexible ? "Elige una hora y comprueba el horario y disponibilidad. Añadir a tu calendario no es reservar." : timeInput.value ? "Comprueba la hora publicada antes de guardarlo." : "No se ha identificado una hora única. Elige la hora para tu plan; comprueba el horario en la fuente.";
+    dateInput.readOnly = Boolean(item.showtime_at);
+    timeInput.readOnly = Boolean(item.showtime_at);
+    timeNote.textContent = item.showtime_at ? "Sesión con fecha y hora publicadas. Guardarla no reserva entradas." : flexible ? "Elige una hora y comprueba el horario y disponibilidad. Añadir a tu calendario no es reservar." : timeInput.value ? "Comprueba la hora publicada antes de guardarlo." : "No se ha identificado una hora única. Elige la hora para tu plan; comprueba el horario en la fuente.";
     importStatus.textContent = "";
     importSubmit.disabled = false;
     detail.showModal();
@@ -310,13 +313,13 @@
     return items.filter(item => {
       if (key < item.event_start || key > (item.event_end || item.event_start) || ownSaved(item) || localSaved.has(item.id)) return false;
       const normalize = value => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
-      const identity = normalize(item.title) + "|" + normalize(eventLocation(item)) + "|" + item.event_start;
+      const identity = normalize(item.title) + "|" + normalize(eventLocation(item)) + "|" + item.event_start + "|" + (item.showtime_at || "");
       if (seen.has(identity)) return false;
       seen.add(identity); return true;
     });
   }
   function miniEvent(item, key) {
-    const chip = button(item.title, "radar-calendar-chip", event => {event.stopPropagation(); openEvent(item, key);});
+    const chip = button(item.showtime_at ? item.schedule + " · " + item.title : item.title, "radar-calendar-chip", event => {event.stopPropagation(); openEvent(item, key);});
     chip.addEventListener("keydown", event => {event.stopPropagation();});
     chip.style.setProperty("--culture-color", color(item.category));
     chip.title = label(item.category) + " · " + item.title + " · " + eventLocation(item);

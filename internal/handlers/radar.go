@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/WolcenOn/PlanToGo/internal/radar"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -45,6 +46,10 @@ type radarItemResponse struct {
 	Lineup           string     `json:"lineup_text,omitempty"`
 	DetailsCheckedAt *time.Time `json:"details_checked_at,omitempty"`
 	SourceUpdatedAt  *time.Time `json:"source_updated_at,omitempty"`
+	Website          string     `json:"website_url,omitempty"`
+	Showtime         *time.Time `json:"showtime_at,omitempty"`
+	CinemaVenue      bool       `json:"cinema_venue,omitempty"`
+	Attribution      string     `json:"source_attribution,omitempty"`
 }
 
 func validRadarCategory(category string) bool {
@@ -148,15 +153,15 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 		}
 		offset = n
 	}
-	if utf8.RuneCountInString(q) > 160 || utf8.RuneCountInString(locality) > 120 || (kind != "" && kind != "noticia" && kind != "convocatoria" && kind != "normativa" && kind != "evento" && kind != "actividad" && kind != "ocio") ||
+	if utf8.RuneCountInString(q) > 160 || utf8.RuneCountInString(locality) > 120 || (kind != "" && kind != "noticia" && kind != "convocatoria" && kind != "normativa" && kind != "evento" && kind != "actividad" && kind != "ocio" && kind != "cines" && kind != "sesiones") ||
 		(region != "" && region != "Andalucía" && region != "España" && region != "Castilla-La Mancha" && region != "Cataluña" && region != "País Vasco") {
 		writeError(w, http.StatusBadRequest, "invalid radar filters")
 		return
 	}
 	// Preserve the old route, but never return articles or official publications.
-	if kind != "evento" && kind != "actividad" && kind != "ocio" {
+	if kind != "evento" && kind != "actividad" && kind != "ocio" && kind != "cines" && kind != "sesiones" {
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, http.StatusOK, map[string]any{"items": []radarItemResponse{}, "has_more": false, "catalogue_version": 3, "locality_search": true, "multi_province_search": true, "range_search_days": radarMaxRangeDays, "flexible_activities": true, "clm_search": true, "regional_sources": true, "source_quality": true})
+		writeJSON(w, http.StatusOK, map[string]any{"items": []radarItemResponse{}, "has_more": false, "catalogue_version": 3, "locality_search": true, "multi_province_search": true, "range_search_days": radarMaxRangeDays, "flexible_activities": true, "clm_search": true, "regional_sources": true, "source_quality": true, "cinema_search": true, "film_sessions_configured": radar.FilmAgendaConfigured()})
 		return
 	}
 	rows, err := api.db.Query(r.Context(), `WITH clock AS (
@@ -165,20 +170,23 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 		SELECT today, EXTRACT(ISODOW FROM today)::int AS dow FROM clock
 	)
 	SELECT i.id::text, i.url, i.title, i.summary, i.kind,
-		s.name, s.region, COALESCE(NULLIF(i.event_province,''), s.province), i.published_at, i.first_seen_at, i.last_seen_at,
-		i.event_start::text, i.event_end::text, i.category, i.venue, i.schedule, i.price_text, i.poster_url, i.ticket_url, i.lineup_text, i.details_checked_at, i.event_municipality, s.source_updated_at
+		s.name, CASE WHEN s.adapter='filmagenda' THEN CASE WHEN i.event_province IN ('Sevilla','Málaga','Granada') THEN 'Andalucía' WHEN i.event_province='Barcelona' THEN 'Cataluña' WHEN i.event_province IN ('Bizkaia','Gipuzkoa') THEN 'País Vasco' ELSE s.region END ELSE s.region END, COALESCE(NULLIF(i.event_province,''), s.province), i.published_at, i.first_seen_at, i.last_seen_at,
+		i.event_start::text, i.event_end::text, i.category, i.venue, i.schedule, i.price_text, i.poster_url, i.ticket_url, i.lineup_text, i.details_checked_at, i.event_municipality, s.source_updated_at, i.website_url, i.event_showtime, (s.adapter IN ('cinemadirectory','cinemalinks')), s.source_attribution
 		FROM radar_items i JOIN radar_sources s ON s.id=i.source_id CROSS JOIN dates d
 		WHERE s.enabled AND s.kind='evento' AND NOT i.withdrawn AND i.kind IN ('evento','actividad')
-		AND ($14 = 'ocio' OR i.kind=$14)
+		AND (s.adapter<>'filmagenda' OR $14='sesiones' OR $1<>'' OR $6='cine' OR 'cine'=ANY($9::text[]))
+		AND ($14 = 'ocio' OR i.kind=$14 OR ($14='cines' AND s.adapter IN ('cinemadirectory','cinemalinks') AND i.kind='actividad') OR ($14='sesiones' AND s.adapter='filmagenda' AND i.kind='evento' AND i.event_showtime IS NOT NULL))
 		AND ($1 = '' OR (i.search_vector || to_tsvector('spanish', i.venue) || to_tsvector('spanish', i.category) || to_tsvector('spanish', i.lineup_text) || to_tsvector('spanish', i.event_municipality)) @@ websearch_to_tsquery('spanish', $1))
-		AND ($2 = '' OR s.region=$2)
+		AND ($2 = '' OR (CASE WHEN s.adapter='filmagenda' THEN CASE WHEN i.event_province IN ('Sevilla','Málaga','Granada') THEN 'Andalucía' WHEN i.event_province='Barcelona' THEN 'Cataluña' WHEN i.event_province IN ('Bizkaia','Gipuzkoa') THEN 'País Vasco' ELSE s.region END ELSE s.region END)=$2 OR ($2='España' AND s.adapter='filmagenda'))
 		AND ($5 = '' OR COALESCE(NULLIF(i.event_province,''), s.province)=$5)
 		AND (cardinality($13::text[]) = 0 OR COALESCE(NULLIF(i.event_province,''), s.province)=ANY($13::text[]))
 		AND (i.venue <> '' OR i.event_municipality <> '')
 		AND ((i.kind='evento' AND i.event_start IS NOT NULL) OR (i.kind='actividad' AND i.event_start IS NULL))
 		AND ($12 = '' OR strpos(translate(lower(i.event_municipality || ' ' || i.venue), 'áéíóúüñ', 'aeiouun'), translate(lower($12), 'áéíóúüñ', 'aeiouun')) > 0)
 		AND (i.kind='actividad' OR COALESCE(i.event_end, i.event_start) >= d.today)
-		AND i.last_seen_at >= now() - CASE WHEN s.adapter IN ('catalunya','kulturklik') THEN INTERVAL '48 hours' ELSE INTERVAL '7 days' END
+		AND (i.event_showtime IS NULL OR i.event_showtime>now())
+		AND (s.adapter<>'filmagenda' OR s.source_updated_at>=now()-INTERVAL '48 hours')
+		AND i.last_seen_at >= now() - CASE WHEN s.adapter IN ('catalunya','kulturklik','filmagenda') THEN INTERVAL '48 hours' ELSE INTERVAL '7 days' END
 		AND ($6 = '' OR i.category=$6 OR ($6 NOT IN ('concierto','festival') AND s.event_topic=$6))
 		AND (i.kind='actividad' OR $7::int = 0 OR i.event_start <= d.today + $7::int - 1)
 		AND (cardinality($9::text[]) = 0 OR i.category = ANY($9::text[]))
@@ -191,7 +199,7 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 		GREATEST(i.event_start, d.today) ASC,
 		CASE WHEN i.category='espectaculo' THEN 1 ELSE 0 END,
 		CASE WHEN $1 = '' THEN 0 ELSE ts_rank(i.search_vector, websearch_to_tsquery('spanish', $1)) END DESC,
-		COALESCE(i.event_end, i.event_start), i.id DESC), i.kind
+		COALESCE(i.event_end, i.event_start), i.event_showtime, i.id DESC), i.kind
 		LIMIT $3 OFFSET $4`, q, region, limit+1, offset, province, category, days, weekend, categories, from, to, locality, provinces, kind)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not search radar catalogue")
@@ -203,7 +211,7 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 		var item radarItemResponse
 		if err := rows.Scan(&item.ID, &item.URL, &item.Title, &item.Summary, &item.Kind, &item.Source,
 			&item.Region, &item.Province, &item.PublishedAt, &item.FirstSeenAt, &item.LastSeenAt,
-			&item.StartDate, &item.EndDate, &item.Category, &item.Venue, &item.Schedule, &item.Price, &item.Poster, &item.Ticket, &item.Lineup, &item.DetailsCheckedAt, &item.Municipality, &item.SourceUpdatedAt); err != nil {
+			&item.StartDate, &item.EndDate, &item.Category, &item.Venue, &item.Schedule, &item.Price, &item.Poster, &item.Ticket, &item.Lineup, &item.DetailsCheckedAt, &item.Municipality, &item.SourceUpdatedAt, &item.Website, &item.Showtime, &item.CinemaVenue, &item.Attribution); err != nil {
 			writeError(w, http.StatusInternalServerError, "could not read radar catalogue")
 			return
 		}
@@ -218,7 +226,7 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 		items = items[:limit]
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "has_more": hasMore, "catalogue_version": 3, "locality_search": true, "multi_province_search": true, "range_search_days": radarMaxRangeDays, "flexible_activities": true, "clm_search": true, "regional_sources": true, "source_quality": true})
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "has_more": hasMore, "catalogue_version": 3, "locality_search": true, "multi_province_search": true, "range_search_days": radarMaxRangeDays, "flexible_activities": true, "clm_search": true, "regional_sources": true, "source_quality": true, "cinema_search": true, "film_sessions_configured": radar.FilmAgendaConfigured()})
 }
 
 func (api *API) radarSources(w http.ResponseWriter, r *http.Request) {
@@ -237,8 +245,8 @@ func (api *API) radarSources(w http.ResponseWriter, r *http.Request) {
 		Tickets       int        `json:"with_tickets"`
 	}
 	rows, err := api.db.Query(r.Context(), `SELECT s.id, s.name, s.region, s.last_success_at, s.last_attempt_at, s.source_updated_at,
-		CASE WHEN s.last_error IS NOT NULL THEN 'error' WHEN s.last_success_at IS NULL THEN 'pending'
-			WHEN s.last_success_at < now() - INTERVAL '48 hours' THEN 'stale'
+		CASE WHEN s.adapter='filmagenda' AND NOT $1::boolean THEN 'configuration' WHEN s.last_error IS NOT NULL THEN 'error' WHEN s.last_success_at IS NULL THEN 'pending'
+			WHEN s.last_success_at < now() - INTERVAL '48 hours' OR (s.adapter='filmagenda' AND s.source_updated_at < now()-INTERVAL '48 hours') THEN 'stale'
 			WHEN counts.events + counts.activities = 0 THEN 'empty' ELSE 'ok' END,
 		counts.events, counts.activities, counts.schedules, counts.prices, counts.tickets
 		FROM radar_sources s
@@ -252,9 +260,11 @@ func (api *API) radarSources(w http.ResponseWriter, r *http.Request) {
 				AND (i.venue<>'' OR i.event_municipality<>'')
 				AND ((i.kind='evento' AND i.event_start IS NOT NULL AND COALESCE(i.event_end,i.event_start)>=(now() AT TIME ZONE 'Europe/Madrid')::date)
 					OR (i.kind='actividad' AND i.event_start IS NULL))
-				AND i.last_seen_at >= now() - CASE WHEN s.adapter IN ('catalunya','kulturklik') THEN INTERVAL '48 hours' ELSE INTERVAL '7 days' END
+				AND (i.event_showtime IS NULL OR i.event_showtime>now())
+		AND (s.adapter<>'filmagenda' OR s.source_updated_at>=now()-INTERVAL '48 hours')
+		AND i.last_seen_at >= now() - CASE WHEN s.adapter IN ('catalunya','kulturklik','filmagenda') THEN INTERVAL '48 hours' ELSE INTERVAL '7 days' END
 		) counts
-		WHERE s.enabled AND s.kind='evento' ORDER BY s.name`)
+		WHERE s.enabled AND s.kind='evento' ORDER BY s.name`, radar.FilmAgendaConfigured())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not load radar sources")
 		return
@@ -274,5 +284,5 @@ func (api *API) radarSources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"sources": sources, "catalogue_version": 3, "locality_search": true, "multi_province_search": true, "range_search_days": radarMaxRangeDays, "flexible_activities": true, "clm_search": true, "regional_sources": true, "source_quality": true})
+	writeJSON(w, http.StatusOK, map[string]any{"sources": sources, "catalogue_version": 3, "locality_search": true, "multi_province_search": true, "range_search_days": radarMaxRangeDays, "flexible_activities": true, "clm_search": true, "regional_sources": true, "source_quality": true, "cinema_search": true, "film_sessions_configured": radar.FilmAgendaConfigured()})
 }
