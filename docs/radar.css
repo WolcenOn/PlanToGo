@@ -90,3 +90,5 @@
 @media(max-width:360px){.radar-filter-options,.radar-date-range{grid-template-columns:1fr}}
 
 .radar-scope-note{grid-column:1/-1;padding:0}.radar-flexible-tag{background:#dcfce7;color:#166534;border-radius:99px;padding:.3rem .6rem;font-weight:700}.radar-flexible-item{border-left:3px solid #15803d}
+
+.radar-flexible-day,.radar-day-agenda{display:grid;gap:8px}.radar-flexible-day-results{display:grid;gap:8px}.radar-flexible-day-item{display:grid;gap:6px;border:1px solid var(--border, #d6d3d1);border-radius:12px;padding:12px}.radar-flexible-day-item button{justify-self:start}
