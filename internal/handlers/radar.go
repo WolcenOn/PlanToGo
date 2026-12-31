@@ -21,22 +21,27 @@ func NewRadarRouter(db *pgxpool.Pool, origins []string) http.Handler {
 }
 
 type radarItemResponse struct {
-	ID          string     `json:"id"`
-	URL         string     `json:"url"`
-	Title       string     `json:"title"`
-	Summary     string     `json:"summary"`
-	Kind        string     `json:"kind"`
-	Source      string     `json:"source"`
-	Region      string     `json:"region"`
-	Province    *string    `json:"province"`
-	PublishedAt *time.Time `json:"published_at"`
-	FirstSeenAt time.Time  `json:"first_seen_at"`
-	LastSeenAt  time.Time  `json:"last_seen_at"`
-	StartDate   *string    `json:"event_start"`
-	EndDate     *string    `json:"event_end"`
-	Category    string     `json:"category"`
-	Venue       string     `json:"venue"`
-	Schedule    string     `json:"schedule"`
+	ID               string     `json:"id"`
+	URL              string     `json:"url"`
+	Title            string     `json:"title"`
+	Summary          string     `json:"summary"`
+	Kind             string     `json:"kind"`
+	Source           string     `json:"source"`
+	Region           string     `json:"region"`
+	Province         *string    `json:"province"`
+	PublishedAt      *time.Time `json:"published_at"`
+	FirstSeenAt      time.Time  `json:"first_seen_at"`
+	LastSeenAt       time.Time  `json:"last_seen_at"`
+	StartDate        *string    `json:"event_start"`
+	EndDate          *string    `json:"event_end"`
+	Category         string     `json:"category"`
+	Venue            string     `json:"venue"`
+	Schedule         string     `json:"schedule"`
+	Price            string     `json:"price_text,omitempty"`
+	Poster           string     `json:"poster_url,omitempty"`
+	Ticket           string     `json:"ticket_url,omitempty"`
+	Lineup           string     `json:"lineup_text,omitempty"`
+	DetailsCheckedAt *time.Time `json:"details_checked_at,omitempty"`
 }
 
 func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
@@ -53,7 +58,7 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 	weekend := query.Get("days") == "weekend"
 	if raw := query.Get("days"); raw != "" && !weekend {
 		n, err := strconv.Atoi(raw)
-		if err != nil || (n != 7 && n != 30 && n != 90) {
+		if err != nil || (n != 7 && n != 30 && n != 90 && n != 365) {
 			writeError(w, http.StatusBadRequest, "invalid days filter")
 			return
 		}
@@ -105,21 +110,22 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 		SELECT today, EXTRACT(ISODOW FROM today)::int AS dow FROM clock
 	)
 	SELECT i.id::text, i.url, i.title, i.summary, i.kind,
-		s.name, s.region, s.province, i.published_at, i.first_seen_at, i.last_seen_at,
-		i.event_start::text, i.event_end::text, i.category, i.venue, i.schedule
+		s.name, s.region, COALESCE(NULLIF(i.event_province,''), s.province), i.published_at, i.first_seen_at, i.last_seen_at,
+		i.event_start::text, i.event_end::text, i.category, i.venue, i.schedule, i.price_text, i.poster_url, i.ticket_url, i.lineup_text, i.details_checked_at
 		FROM radar_items i JOIN radar_sources s ON s.id=i.source_id CROSS JOIN dates d
 		WHERE s.enabled AND s.kind='evento' AND i.kind='evento'
-		AND ($1 = '' OR (i.search_vector || to_tsvector('spanish', i.venue) || to_tsvector('spanish', i.category)) @@ websearch_to_tsquery('spanish', $1))
+		AND ($1 = '' OR (i.search_vector || to_tsvector('spanish', i.venue) || to_tsvector('spanish', i.category) || to_tsvector('spanish', i.lineup_text)) @@ websearch_to_tsquery('spanish', $1))
 		AND ($2 = '' OR s.region=$2)
-		AND ($5 = '' OR s.province=$5)
+		AND ($5 = '' OR COALESCE(NULLIF(i.event_province,''), s.province)=$5)
 		AND i.event_start IS NOT NULL AND i.venue <> ''
 		AND COALESCE(i.event_end, i.event_start) >= d.today
 		AND i.last_seen_at >= now() - INTERVAL '7 days'
-		AND ($6 = '' OR i.category=$6 OR s.event_topic=$6)
+		AND ($6 = '' OR i.category=$6 OR ($6 NOT IN ('concierto','festival') AND s.event_topic=$6))
 		AND ($7::int = 0 OR i.event_start <= d.today + $7::int - 1)
 		AND (NOT $8::boolean OR (i.event_start <= d.today + (7-d.dow)
 			AND COALESCE(i.event_end, i.event_start) >= d.today + GREATEST(5-d.dow, 0)))
-		ORDER BY CASE WHEN COALESCE(i.event_end, i.event_start)-i.event_start > 30 THEN 1 ELSE 0 END,
+		ORDER BY CASE WHEN i.title ILIKE 'programación de actividades%' THEN 1 ELSE 0 END,
+		CASE WHEN COALESCE(i.event_end, i.event_start)-i.event_start > 30 THEN 1 ELSE 0 END,
 		GREATEST(i.event_start, d.today) ASC,
 		CASE WHEN i.category='espectaculo' THEN 1 ELSE 0 END,
 		CASE WHEN $1 = '' THEN 0 ELSE ts_rank(i.search_vector, websearch_to_tsquery('spanish', $1)) END DESC,
@@ -135,7 +141,7 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 		var item radarItemResponse
 		if err := rows.Scan(&item.ID, &item.URL, &item.Title, &item.Summary, &item.Kind, &item.Source,
 			&item.Region, &item.Province, &item.PublishedAt, &item.FirstSeenAt, &item.LastSeenAt,
-			&item.StartDate, &item.EndDate, &item.Category, &item.Venue, &item.Schedule); err != nil {
+			&item.StartDate, &item.EndDate, &item.Category, &item.Venue, &item.Schedule, &item.Price, &item.Poster, &item.Ticket, &item.Lineup, &item.DetailsCheckedAt); err != nil {
 			writeError(w, http.StatusInternalServerError, "could not read radar catalogue")
 			return
 		}

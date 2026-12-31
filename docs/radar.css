@@ -25,3 +25,8 @@
 #radar-search label[hidden]{display:none}
 .radar-event-date{font-weight:750;color:#1d4ed8;font-size:1rem}
 .radar-venue{color:#334155;font-size:.92rem;font-weight:600}
+
+.radar-price { color: var(--accent, #16734a); font-size: 1.05rem; font-weight: 750; margin: .25rem 0; }
+.radar-lineup { font-size: .9rem; line-height: 1.45; overflow-wrap: anywhere; }
+.radar-actions { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; margin-top: .5rem; }
+.radar-actions .radar-link { width: auto; margin: 0; text-align: center; }

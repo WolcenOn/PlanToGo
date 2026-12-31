@@ -29,6 +29,7 @@ type Item struct {
 	Category    string
 	Venue       string
 	Schedule    string
+	Province    string
 }
 
 type feedDocument struct {

@@ -15,7 +15,7 @@
   <link rel="stylesheet" href="./recurrence-pages.css?v=14">
   <link rel="stylesheet" href="./visibility-fix.css?v=38">
   <link rel="stylesheet" href="./trip-range-picker.css?v=43">
-  <link rel="stylesheet" href="./radar.css?v=3">
+  <link rel="stylesheet" href="./radar.css?v=4">
 </head>
 <body>
   <div class="app-shell">
@@ -48,7 +48,7 @@
             <input type="hidden" name="kind" value="evento">
             <label>Provincia<select name="province"><option value="">Todas</option><option value="Almería">Almería</option><option value="Cádiz">Cádiz</option><option value="Córdoba">Córdoba</option><option value="Granada">Granada</option><option value="Huelva">Huelva</option><option value="Jaén">Jaén</option><option value="Málaga">Málaga</option><option value="Sevilla">Sevilla</option></select></label>
             <label>Categoría<select name="category"><option value="">Todas</option><option value="concierto">Conciertos</option><option value="festival">Festivales</option><option value="monologo">Humor y monólogos</option><option value="teatro">Teatro y artes escénicas</option><option value="cine">Cine</option><option value="flamenco">Flamenco</option><option value="exposicion">Exposiciones</option><option value="fiesta">Fiestas y tradiciones</option><option value="familiar">Planes en familia</option><option value="gastronomia">Gastronomía</option><option value="mercado">Mercados y mercadillos</option><option value="espectaculo">Otros espectáculos</option></select></label>
-            <label>Cuándo<select name="days"><option value="30" selected>Próximos 30 días</option><option value="weekend">Este fin de semana</option><option value="7">Próximos 7 días</option><option value="90">Próximos 90 días</option><option value="">Todas las fechas</option></select></label>
+            <label>Cuándo<select name="days"><option value="30" selected>Próximos 30 días</option><option value="weekend">Este fin de semana</option><option value="7">Próximos 7 días</option><option value="90">Próximos 90 días</option><option value="365">Próximos 12 meses</option><option value="">Todas las fechas</option></select></label>
             <button type="submit" class="primary-button">Buscar</button>
           </form>
           <p id="radar-status" role="status" aria-live="polite">Cargando catálogo cuando abras esta sección.</p>
@@ -69,7 +69,7 @@
 
   <dialog id="group-detail-dialog" class="dialog"><form id="group-detail-form"><div class="dialog-heading"><div><p class="eyebrow">Ficha del grupo</p><h2 id="group-detail-title">Grupo</h2></div><button id="close-group-detail" class="icon-button" type="button" aria-label="Cerrar">×</button></div><div class="form-grid"><label class="full-width">Nombre<input name="name" required maxlength="120"></label><label class="full-width">Descripción<textarea name="description" rows="3"></textarea></label></div><p id="group-detail-meta"></p><section class="group-members-section" aria-labelledby="group-members-title"><div class="section-heading"><div><p class="eyebrow">Integrantes</p><h3 id="group-members-title">Miembros del grupo</h3></div></div><div id="group-members-list" class="group-members-list"></div><p id="group-members-empty" class="empty-state">No hay miembros disponibles.</p></section><p id="group-detail-status" class="status" role="status"></p><div id="group-admin-actions" class="dialog-actions"><button id="delete-group" class="danger-button" type="button">Eliminar grupo</button><button class="primary-button" type="submit">Guardar cambios</button></div></form></dialog>
 
-  <script src="./config.js?v=12"></script><script src="./app.js?v=12" defer></script><script src="./dashboard-stability.js?v=38" defer></script><script src="./smart-modes.js?v=43" defer></script><script src="./plan-detail.js?v=12" defer></script><script src="./groups.js?v=12" defer></script><script src="./group-management.js?v=31" defer></script><script src="./recurrence-form-fix.js?v=18" defer></script><script src="./recurrence-editor-fix.js?v=15" defer></script><script src="./event-sharing.js?v=24" defer></script><script src="./group-invitations.js?v=24" defer></script><script src="./fixed-date-submit-fix.js?v=25" defer></script><script src="./pwa-install.js?v=32" defer></script>
-  <script src="./radar.js?v=3" defer></script>
+  <script src="./config.js?v=12"></script><script src="./app.js?v=12" defer></script><script src="./dashboard-stability.js?v=38" defer></script><script src="./smart-modes.js?v=43" defer></script><script src="./plan-detail.js?v=12" defer></script><script src="./groups.js?v=12" defer></script><script src="./group-management.js?v=31" defer></script><script src="./recurrence-form-fix.js?v=18" defer></script><script src="./recurrence-editor-fix.js?v=15" defer></script><script src="./event-sharing.js?v=24" defer></script><script src="./group-invitations.js?v=24" defer></script><script src="./fixed-date-submit-fix.js?v=25" defer></script><script src="./pwa-install.js?v=33" defer></script>
+  <script src="./radar.js?v=4" defer></script>
 </body>
 </html>

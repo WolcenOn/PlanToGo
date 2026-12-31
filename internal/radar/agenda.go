@@ -105,7 +105,7 @@ func agendaCategory(topic, label string) string {
 		category string
 		terms    []string
 	}{
-		{"festival", []string{"festival", "fest "}},
+		{"festival", []string{"festival", "fest ", " fest", "fest!", "oh see!"}},
 		{"gastronomia", []string{"gastronóm", "gastronom", "ruta de tapas", "degustación", "cata de", "feria del queso", "feria del vino"}},
 		{"mercado", []string{"mercadillo", "mercado navideño", "mercado artesanal", "mercado medieval"}},
 		{"monologo", []string{"monólogo", "monologo", "stand-up", "stand up", "comedia", "humor"}},
@@ -137,7 +137,7 @@ func agendaCategory(topic, label string) string {
 			}
 		}
 	}
-	if topic == "fiesta" || topic == "familiar" {
+	if topic == "fiesta" || topic == "familiar" || topic == "concierto" || topic == "festival" {
 		return topic
 	}
 	return "espectaculo"
@@ -145,6 +145,21 @@ func agendaCategory(topic, label string) string {
 
 // Reads listing facts only; does not copy editorial descriptions or images.
 // Skip any card without a valid explicit date, an event link and a venue.
+func musicTopic(topic string) bool {
+	return topic == "concierto" || topic == "festival"
+}
+
+// Only use a province explicitly present at the end of the venue label.
+func agendaProvince(venue string) string {
+	for _, province := range []string{"Almería", "Cádiz", "Córdoba", "Granada", "Huelva", "Jaén", "Málaga", "Sevilla"} {
+		v := strings.TrimSpace(venue)
+		if strings.EqualFold(v, province) || strings.HasSuffix(strings.ToLower(v), " - "+strings.ToLower(province)) || strings.HasSuffix(strings.ToLower(v), " ("+strings.ToLower(province)+")") {
+			return province
+		}
+	}
+	return ""
+}
+
 func parseAgenda(r io.Reader, base *url.URL, topic string) ([]Item, bool, error) {
 	data, err := io.ReadAll(io.LimitReader(r, maxFeedBytes+1))
 	if err != nil {
@@ -211,13 +226,20 @@ func parseAgenda(r io.Reader, base *url.URL, topic string) ([]Item, bool, error)
 		for _, image := range descendants(card, func(n *html.Node) bool { return n.Type == html.ElementNode && n.Data == "img" }) {
 			label += " " + attr(image, "alt")
 		}
+		if musicTopic(topic) && strings.HasPrefix(strings.ToLower(title), "programación de actividades") {
+			continue
+		}
+		province := ""
+		if musicTopic(topic) {
+			province = agendaProvince(venue)
+		}
 		seen[link] = true
 		items = append(items, Item{
 			URL: link, Title: title, StartDate: &start, EndDate: &end,
-			Category: agendaCategory(topic, label), Venue: venue, Schedule: schedule,
+			Category: agendaCategory(topic, label), Venue: venue, Schedule: schedule, Province: province,
 		})
 	}
-	if len(items) == 0 && !strings.Contains(" "+nodeText(doc)+" ", " 0 Actividades ") {
+	if len(items) == 0 && !strings.Contains(" "+nodeText(doc)+" ", " 0 Actividades ") && !strings.Contains(nodeText(doc), "No hay resultados.") {
 		return nil, false, errors.New("agenda returned no recognizable dated event cards")
 	}
 	next := false
@@ -232,18 +254,31 @@ func parseAgenda(r io.Reader, base *url.URL, topic string) ([]Item, bool, error)
 
 func fetchAgenda(ctx context.Context, client *http.Client, source Source) (feedResult, error) {
 	base, err := url.Parse(source.FeedURL)
-	if err != nil || base.Scheme != "https" || base.User != nil || base.Hostname() != "www.juntadeandalucia.es" || base.Path != agendaPath+"actividades" {
+	if err != nil || base.Scheme != "https" || base.User != nil || base.Hostname() != "www.juntadeandalucia.es" || (base.Path != agendaPath+"actividades" && !(source.EventTopic == "concierto" && base.Path == agendaPath+"actividades/conciertos") && !(source.EventTopic == "festival" && base.Path == agendaPath+"actividades/festivales-de-musica")) {
 		return feedResult{}, errors.New("invalid official agenda URL")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	timeout := 20 * time.Second
+	if musicTopic(source.EventTopic) {
+		timeout = 45 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var result feedResult
 	seen := make(map[string]bool)
 	pageLimit := agendaPageLimit
-	if source.EventTopic != "espectaculos" {
+	if musicTopic(source.EventTopic) {
+		pageLimit = 12
+	} else if source.EventTopic != "espectaculos" {
 		pageLimit = 3
 	}
 	for page := 0; page < pageLimit; page++ {
+		if page > 0 && musicTopic(source.EventTopic) {
+			select {
+			case <-ctx.Done():
+				return feedResult{}, ctx.Err()
+			case <-time.After(500 * time.Millisecond):
+			}
+		}
 		u := *base
 		query := u.Query()
 		query.Set("page", strconv.Itoa(page))

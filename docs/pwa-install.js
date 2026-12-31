@@ -31,7 +31,7 @@ window.addEventListener("appinstalled", () => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./service-worker.js?v=53").catch(error => {
+    navigator.serviceWorker.register("./service-worker.js?v=54").catch(error => {
       console.error("No se pudo registrar la PWA", error);
     });
   });

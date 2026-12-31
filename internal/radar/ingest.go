@@ -109,10 +109,16 @@ func run(ctx context.Context, db *pgxpool.Pool, logger *slog.Logger, interval ti
 		}
 	}()
 
+	client := newFeedClient()
+	defer client.CloseIdleConnections()
+	if err := enrichMusic(ctx, conn, client, logger); err != nil {
+		logger.Warn("radar music details refresh failed", "error", err)
+	}
+
 	rows, err := conn.Query(ctx, `SELECT id, name, feed_url, kind, requires_cultural_match, etag, last_modified, adapter, event_topic
 		FROM radar_sources WHERE enabled AND kind='evento' AND ($1::double precision = 0 OR last_attempt_at IS NULL
 		OR last_attempt_at <= now() - ($1::double precision * INTERVAL '1 second'))
-		ORDER BY last_attempt_at NULLS FIRST, CASE WHEN event_topic='espectaculos' THEN 0 WHEN event_topic='cine' THEN 1 ELSE 2 END, id`, interval.Seconds())
+		ORDER BY last_attempt_at NULLS FIRST, CASE WHEN event_topic IN ('festival','concierto') THEN 0 WHEN event_topic='espectaculos' THEN 1 WHEN event_topic='cine' THEN 2 ELSE 3 END, id`, interval.Seconds())
 	if err != nil {
 		return err
 	}
@@ -135,8 +141,6 @@ func run(ctx context.Context, db *pgxpool.Pool, logger *slog.Logger, interval ti
 		}
 		return errors.New("no enabled radar sources")
 	}
-	client := newFeedClient()
-	defer client.CloseIdleConnections()
 	failures := 0
 	for _, source := range sources {
 		if err := ctx.Err(); err != nil {
@@ -190,14 +194,19 @@ func syncSource(ctx context.Context, conn *pgxpool.Conn, client *http.Client, so
 		if kind == "normativa" && (strings.Contains(strings.ToLower(item.Title), "subvenciones") || strings.Contains(strings.ToLower(item.Title), "convocatoria")) {
 			kind = "convocatoria"
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO radar_items (source_id, url, title, summary, kind, published_at, event_start, event_end, category, venue, schedule)
-			VALUES ($1,$2,$3,$4,$5,$6,$7::text::date,$8::text::date,$9,$10,$11)
+		_, err := tx.Exec(ctx, `INSERT INTO radar_items (source_id, url, title, summary, kind, published_at, event_start, event_end, category, venue, schedule, event_province)
+			VALUES ($1,$2,$3,$4,$5,$6,$7::text::date,$8::text::date,$9,$10,$11,$12)
 			ON CONFLICT (url) DO UPDATE SET
 				title=EXCLUDED.title, summary=EXCLUDED.summary, kind=EXCLUDED.kind,
 				published_at=COALESCE(EXCLUDED.published_at, radar_items.published_at), last_seen_at=now(),
-				event_start=EXCLUDED.event_start, event_end=EXCLUDED.event_end, category=EXCLUDED.category,
+				event_start=EXCLUDED.event_start, event_end=EXCLUDED.event_end,
+				category=CASE WHEN radar_items.details_checked_at IS NOT NULL AND radar_items.category IN ('concierto','festival') THEN radar_items.category
+					WHEN radar_items.category='festival' AND EXCLUDED.category='concierto' THEN radar_items.category
+					WHEN radar_items.category IN ('concierto','festival') AND EXCLUDED.category='espectaculo' THEN radar_items.category ELSE EXCLUDED.category END,
+				event_province=COALESCE(NULLIF(EXCLUDED.event_province,''), NULLIF(radar_items.event_province,''), (SELECT province FROM radar_sources WHERE id=EXCLUDED.source_id), ''),
 				venue=EXCLUDED.venue, schedule=EXCLUDED.schedule
-			WHERE radar_items.source_id=EXCLUDED.source_id`, source.ID, item.URL, item.Title, item.Summary, kind, item.PublishedAt, item.StartDate, item.EndDate, item.Category, item.Venue, item.Schedule)
+			WHERE radar_items.source_id=EXCLUDED.source_id OR EXCLUDED.source_id IN ('agenda-musica-conciertos','agenda-musica-festivales')
+				OR (radar_items.source_id IN ('agenda-musica-conciertos','agenda-musica-festivales') AND radar_items.event_province='')`, source.ID, item.URL, item.Title, item.Summary, kind, item.PublishedAt, item.StartDate, item.EndDate, item.Category, item.Venue, item.Schedule, item.Province)
 		if err != nil {
 			return 0, err
 		}
