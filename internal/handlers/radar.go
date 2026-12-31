@@ -170,14 +170,14 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 		SELECT today, EXTRACT(ISODOW FROM today)::int AS dow FROM clock
 	)
 	SELECT i.id::text, i.url, i.title, i.summary, i.kind,
-		s.name, CASE WHEN s.adapter='filmagenda' THEN CASE WHEN i.event_province IN ('Sevilla','Málaga','Granada') THEN 'Andalucía' WHEN i.event_province='Barcelona' THEN 'Cataluña' WHEN i.event_province IN ('Bizkaia','Gipuzkoa') THEN 'País Vasco' ELSE s.region END ELSE s.region END, COALESCE(NULLIF(i.event_province,''), s.province), i.published_at, i.first_seen_at, i.last_seen_at,
+		s.name, CASE WHEN s.adapter IN ('filmagenda','cinemalinks') THEN CASE WHEN i.event_province IN ('Almería','Cádiz','Córdoba','Granada','Huelva','Jaén','Málaga','Sevilla') THEN 'Andalucía' WHEN i.event_province IN ('Barcelona','Girona','Lleida','Tarragona') THEN 'Cataluña' WHEN i.event_province IN ('Álava','Bizkaia','Gipuzkoa') THEN 'País Vasco' WHEN i.event_province IN ('Albacete','Ciudad Real','Cuenca','Guadalajara','Toledo') THEN 'Castilla-La Mancha' ELSE s.region END ELSE s.region END, COALESCE(NULLIF(i.event_province,''), s.province), i.published_at, i.first_seen_at, i.last_seen_at,
 		i.event_start::text, i.event_end::text, i.category, i.venue, i.schedule, i.price_text, i.poster_url, i.ticket_url, i.lineup_text, i.details_checked_at, i.event_municipality, s.source_updated_at, i.website_url, i.event_showtime, (s.adapter IN ('cinemadirectory','cinemalinks')), s.source_attribution
 		FROM radar_items i JOIN radar_sources s ON s.id=i.source_id CROSS JOIN dates d
 		WHERE s.enabled AND s.kind='evento' AND NOT i.withdrawn AND i.kind IN ('evento','actividad')
 		AND (s.adapter<>'filmagenda' OR $14='sesiones' OR $1<>'' OR $6='cine' OR 'cine'=ANY($9::text[]))
 		AND ($14 = 'ocio' OR i.kind=$14 OR ($14='cines' AND s.adapter IN ('cinemadirectory','cinemalinks') AND i.kind='actividad') OR ($14='sesiones' AND s.adapter='filmagenda' AND i.kind='evento' AND i.event_showtime IS NOT NULL))
 		AND ($1 = '' OR (i.search_vector || to_tsvector('spanish', i.venue) || to_tsvector('spanish', i.category) || to_tsvector('spanish', i.lineup_text) || to_tsvector('spanish', i.event_municipality)) @@ websearch_to_tsquery('spanish', $1))
-		AND ($2 = '' OR (CASE WHEN s.adapter='filmagenda' THEN CASE WHEN i.event_province IN ('Sevilla','Málaga','Granada') THEN 'Andalucía' WHEN i.event_province='Barcelona' THEN 'Cataluña' WHEN i.event_province IN ('Bizkaia','Gipuzkoa') THEN 'País Vasco' ELSE s.region END ELSE s.region END)=$2 OR ($2='España' AND s.adapter='filmagenda'))
+		AND ($2 = '' OR (CASE WHEN s.adapter IN ('filmagenda','cinemalinks') THEN CASE WHEN i.event_province IN ('Almería','Cádiz','Córdoba','Granada','Huelva','Jaén','Málaga','Sevilla') THEN 'Andalucía' WHEN i.event_province IN ('Barcelona','Girona','Lleida','Tarragona') THEN 'Cataluña' WHEN i.event_province IN ('Álava','Bizkaia','Gipuzkoa') THEN 'País Vasco' WHEN i.event_province IN ('Albacete','Ciudad Real','Cuenca','Guadalajara','Toledo') THEN 'Castilla-La Mancha' ELSE s.region END ELSE s.region END)=$2 OR ($2='España' AND s.adapter IN ('filmagenda','cinemalinks')))
 		AND ($5 = '' OR COALESCE(NULLIF(i.event_province,''), s.province)=$5)
 		AND (cardinality($13::text[]) = 0 OR COALESCE(NULLIF(i.event_province,''), s.province)=ANY($13::text[]))
 		AND (i.venue <> '' OR i.event_municipality <> '')

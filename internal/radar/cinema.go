@@ -202,17 +202,26 @@ func fetchCinemaDirectory(ctx context.Context, client *http.Client, source Sourc
 // fetch or reproduce the cinema operator's website or claim session data.
 func cinemaOfficialLinks() feedResult {
 	items := []Item{
-		{Title: "Cineápolis Utrera", Municipality: "Utrera", Venue: "Cineápolis Utrera", URL: "https://www.cineapolis.es/Cine/19/utrera"},
-		{Title: "Cineápolis Dos Hermanas", Municipality: "Dos Hermanas", Venue: "Cineápolis Dos Hermanas", URL: "https://www.cineapolis.es/Cine/49/doshermanas"},
-		{Title: "Cineápolis WAY", Municipality: "Dos Hermanas", Venue: "Cineápolis WAY", URL: "https://www.cineapolis.es/Cine/1/cineapolisway"},
+		{Title: "Cineápolis Utrera", Province: "Sevilla", Municipality: "Utrera", Venue: "Cineápolis Utrera", URL: "https://www.cineapolis.es/Cine/19/utrera"},
+		{Title: "Cineápolis Dos Hermanas", Province: "Sevilla", Municipality: "Dos Hermanas", Venue: "Cineápolis Dos Hermanas", URL: "https://www.cineapolis.es/Cine/49/doshermanas"},
+		{Title: "Cineápolis WAY", Province: "Sevilla", Municipality: "Dos Hermanas", Venue: "Cineápolis WAY", URL: "https://www.cineapolis.es/Cine/1/cineapolisway"},
+		{Title: "Cines Jerez", Province: "Cádiz", Municipality: "Jerez de la Frontera", Venue: "Centro Comercial Carrefour Sur", URL: "https://www.compraentradas.com/Cine/210/cines-jerez"},
+		{Title: "Al-Andalus Sanlúcar", Province: "Cádiz", Municipality: "Sanlúcar de Barrameda", Venue: "Nao Victoria, s/n", URL: "https://www.compraentradas.com/Cine/16/al-andalus-sanlucar"},
+		{Title: "Multicines Las Salinas", Province: "Cádiz", Municipality: "Chiclana de la Frontera", Venue: "Polígono El Torno", URL: "https://www.compraentradas.com/Cine/42/multicines-las-salinas"},
+		{Title: "Cines Las Vías", Province: "Ciudad Real", Municipality: "Ciudad Real", Venue: "Calle Eras del Cerrillo, 1", URL: "https://www.compraentradas.com/Cine/132/cines-las-vias"},
+		{Title: "Guadalquivir Cinemas 10", Province: "Córdoba", Municipality: "Córdoba", Venue: "Polígono Guadalquivir", URL: "https://www.compraentradas.com/Cine/40/guadalquivir-cinemas-10"},
+		{Title: "Multicines Rosaleda", Province: "Málaga", Municipality: "Málaga", Venue: "Centro Comercial Rosaleda", URL: "https://www.compraentradas.com/Cine/56/multicines-rosaleda"},
+		{Title: "Metromar Cinemas", Province: "Sevilla", Municipality: "Mairena del Aljarafe", Venue: "Centro Comercial Metromar", URL: "https://www.compraentradas.com/Cine/10/metromar-cinemas"},
+		{Title: "Multicines Los Arcos", Province: "Sevilla", Municipality: "Sevilla", Venue: "Centro Comercial Los Arcos", URL: "https://www.compraentradas.com/Cine/39/multicines-los-arcos"},
+		{Title: "Cinemes Amposta 11 Sales", Province: "Tarragona", Municipality: "Amposta", Venue: "Polígono Les Tosses", URL: "https://www.compraentradas.com/Cine/55/cinemes-amposta-11-sales"},
 	}
 	for i := range items {
 		items[i].Kind = "actividad"
 		items[i].Category = "cine"
-		items[i].Province = "Sevilla"
 		items[i].Website = items[i].URL
 		items[i].DetailsKnown = true
 		items[i].Summary = "Enlace directo al cine. Comprueba películas, horarios y precios en su web oficial."
 	}
-	return feedResult{items: items, completeSnapshot: true}
+	verified := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+	return feedResult{items: items, completeSnapshot: true, sourceUpdatedAt: &verified}
 }

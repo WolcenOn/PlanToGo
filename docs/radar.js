@@ -14,7 +14,7 @@
     "catalunya-agenda": "https://analisi.transparenciacatalunya.cat/d/rhpv-yr4f",
     "euskadi-kulturklik": "https://opendata.euskadi.eus/catalogo/-/kulturklik-agenda-cultural/",
     "agenda-cines-andalucia": "https://www.juntadeandalucia.es/aaiicc/agendaculturaldeandalucia/espacios/cines",
-    "cines-enlaces-oficiales": "https://www.cineapolis.es/",
+    "cines-enlaces-oficiales": "https://www.compraentradas.com/Cines",
     "filmagenda-sesiones": "https://www.filmagenda.es/partners"
   };
   let offset = 0;
@@ -137,9 +137,9 @@
       lineup.append(element("strong", "", "Artistas anunciados: "), document.createTextNode(item.lineup_text));
       card.append(lineup);
     }
-    card.append(element("p", "radar-meta", "Fuente: " + item.source + (item.last_seen_at ? " · Consultado: " + date(item.last_seen_at) : "")));
+    card.append(element("p", "radar-meta", "Fuente: " + item.source + (item.last_seen_at && item.source !== "PlanToGo · enlaces oficiales de salas" ? " · Consultado: " + date(item.last_seen_at) : "")));
     if (item.source_attribution) card.append(element("p", "radar-meta", item.source_attribution + " · Selección y formato adaptados por PlanToGo."));
-    if (item.source_updated_at) card.append(element("p", "radar-meta", "Actualización del catálogo original: " + date(item.source_updated_at)));
+    if (item.source_updated_at) card.append(element("p", "radar-meta", (item.source === "PlanToGo · enlaces oficiales de salas" ? "Enlace revisado manualmente: " : "Actualización del catálogo original: ") + date(item.source_updated_at)));
     if (item.summary) card.append(element("p", "radar-summary", item.summary));
     const actions = element("div", "radar-actions");
     for (const [raw, label, style] of [
@@ -201,8 +201,8 @@
       sourceList.replaceChildren(...sources.map(item => {
         const labels = {ok: "Consultada", error: "Incidencia de actualización", empty: "Sin planes vigentes", stale: "Sin consulta reciente", pending: "Pendiente de primera consulta", configuration: "Requiere acceso a la API de FilmAgenda"};
         const row = element("li", "", item.name + " — " + (labels[item.status] || "Estado desconocido"));
-        if (item.last_success_at) row.append(element("p", "radar-meta", "Última consulta correcta: " + new Date(item.last_success_at).toLocaleString("es-ES", {timeZone: "Europe/Madrid"})));
-        if (item.source_updated_at) row.append(element("p", "radar-meta", "Actualización publicada: " + new Date(item.source_updated_at).toLocaleString("es-ES", {timeZone: "Europe/Madrid"})));
+        if (item.last_success_at) row.append(element("p", "radar-meta", (item.id === "cines-enlaces-oficiales" ? "Última carga del catálogo manual: " : "Última consulta correcta: ") + new Date(item.last_success_at).toLocaleString("es-ES", {timeZone: "Europe/Madrid"})));
+        if (item.source_updated_at) row.append(element("p", "radar-meta", (item.id === "cines-enlaces-oficiales" ? "Fecha de revisión de enlaces: " : "Actualización publicada: ") + new Date(item.source_updated_at).toLocaleString("es-ES", {timeZone: "Europe/Madrid"})));
         if (item.last_attempt_at && item.status === "error") row.append(element("p", "radar-meta", "Último intento: " + new Date(item.last_attempt_at).toLocaleString("es-ES", {timeZone: "Europe/Madrid"})));
         if (data.source_quality) row.append(element("p", "radar-meta", item.events + " eventos · " + item.activities + " actividades · " + item.with_schedule + " con horario · " + item.with_price + " con precio/disponibilidad · " + item.with_tickets + " con entradas"));
         if (sourceCatalogues[item.id]) {
