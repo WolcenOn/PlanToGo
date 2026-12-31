@@ -177,3 +177,38 @@ func TestRadarWeekendIntegration(t *testing.T) {
 		t.Fatalf("unexpected weekend plans: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestRadarMusicDetailsIntegration(t *testing.T) {
+	dsn := os.Getenv("RADAR_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("RADAR_TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	db, err := database.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := database.Migrate(ctx, db, "../../migrations"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(ctx, `INSERT INTO radar_items (source_id, url, title, kind, event_start, event_end, category, venue, event_province, price_text, poster_url, ticket_url, lineup_text, details_checked_at)
+		VALUES ('agenda-musica-festivales','https://example.org/radar-festival-ci','Festival prueba','evento',CURRENT_DATE+120,CURRENT_DATE+122,'festival','Recinto de prueba','Cádiz','Desde 25 €','https://example.org/cartel.jpg','https://example.org/entradas','Orquesta Verificada',now())
+		ON CONFLICT (url) DO NOTHING`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Exec(ctx, "DELETE FROM radar_items WHERE url='https://example.org/radar-festival-ci'")
+	rec := httptest.NewRecorder()
+	NewRadarRouter(db, nil).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/radar/items?province=C%C3%A1diz&category=festival&days=365&q=Verificada", nil))
+	var response struct {
+		Items []radarItemResponse `json:"items"`
+	}
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &response) != nil || len(response.Items) != 1 {
+		t.Fatalf("unexpected music results: %d %s", rec.Code, rec.Body.String())
+	}
+	got := response.Items[0]
+	if got.Price != "Desde 25 €" || got.Poster == "" || got.Ticket == "" || got.Lineup != "Orquesta Verificada" || got.DetailsCheckedAt == nil || got.Province == nil || *got.Province != "Cádiz" {
+		t.Fatalf("missing event facts: %+v", got)
+	}
+}

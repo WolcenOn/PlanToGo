@@ -47,16 +47,33 @@
     if (range) card.append(element("p", "radar-event-date", range));
     if (item.venue) card.append(element("p", "radar-venue", item.venue));
     if (item.schedule) card.append(element("p", "radar-meta", item.schedule));
+    if (item.price_text) {
+      card.append(element("p", "radar-price", item.price_text));
+    } else if (item.category === "concierto" || item.category === "festival") {
+      card.append(element("p", "radar-meta", item.details_checked_at ? "Precio no publicado" : "Precio pendiente de consultar"));
+    }
+    if (item.lineup_text) {
+      const lineup = element("p", "radar-lineup");
+      lineup.append(element("strong", "", "Artistas anunciados: "), document.createTextNode(item.lineup_text));
+      card.append(lineup);
+    }
     card.append(element("p", "radar-meta", "Fuente: " + item.source));
     if (item.summary) card.append(element("p", "radar-summary", item.summary));
-    const url = safeLink(item.url);
-    if (url) {
-      const link = element("a", "secondary-button radar-link", "Ver detalles y entradas ↗");
+    const actions = element("div", "radar-actions");
+    for (const [raw, label, style] of [
+      [item.ticket_url, "Entradas ↗", "primary-button"],
+      [item.poster_url, "Ver cartel original ↗", "secondary-button"],
+      [item.url, "Fuente y detalles ↗", "secondary-button"]
+    ]) {
+      const url = safeLink(raw);
+      if (!url) continue;
+      const link = element("a", style + " radar-link", label);
       link.href = url;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
-      card.append(link);
+      actions.append(link);
     }
+    if (actions.childElementCount) card.append(actions);
     return card;
   }
 
@@ -116,6 +133,12 @@
     }
   }
 
+  form.elements.category.addEventListener("change", () => {
+    if (form.elements.category.value === "festival" && form.elements.days.value === "30") {
+      form.elements.days.value = "365";
+    }
+    loadItems(true);
+  });
   form.addEventListener("submit", event => {
     event.preventDefault();
     loadItems(true);
