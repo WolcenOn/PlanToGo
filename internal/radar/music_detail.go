@@ -73,9 +73,9 @@ func parseMusicDetail(r io.Reader, base *url.URL) (musicDetail, error) {
 		label := detailLabel(nodeText(a))
 		if u.Host == base.Host {
 			switch strings.TrimSuffix(u.Path, "/") {
-			case agendaPath+"actividades/festivales-de-musica":
+			case agendaPath + "actividades/festivales-de-musica":
 				result.Category = "festival"
-			case agendaPath+"actividades/conciertos":
+			case agendaPath + "actividades/conciertos":
 				if result.Category != "festival" {
 					result.Category = "concierto"
 				}
@@ -97,6 +97,10 @@ func parseMusicDetail(r io.Reader, base *url.URL) (musicDetail, error) {
 	}) {
 		value := nodeText(n)
 		label := detailLabel(value)
+		if result.Category == "concierto" && n.Data == "p" &&
+			(strings.HasPrefix(label, "el festival ") || strings.HasPrefix(label, "este festival ") || strings.HasPrefix(label, "festival de música ")) {
+			result.Category = "festival"
+		}
 		if result.Price == "" {
 			if label == "precio" {
 				sibling := nextElement(n)

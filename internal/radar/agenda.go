@@ -105,7 +105,7 @@ func agendaCategory(topic, label string) string {
 		category string
 		terms    []string
 	}{
-		{"festival", []string{"festival", "fest ", " fest", "fest!", "oh see!"}},
+		{"festival", []string{"festival", "fest ", " fest", "fest!"}},
 		{"gastronomia", []string{"gastronóm", "gastronom", "ruta de tapas", "degustación", "cata de", "feria del queso", "feria del vino"}},
 		{"mercado", []string{"mercadillo", "mercado navideño", "mercado artesanal", "mercado medieval"}},
 		{"monologo", []string{"monólogo", "monologo", "stand-up", "stand up", "comedia", "humor"}},
@@ -143,8 +143,6 @@ func agendaCategory(topic, label string) string {
 	return "espectaculo"
 }
 
-// Reads listing facts only; does not copy editorial descriptions or images.
-// Skip any card without a valid explicit date, an event link and a venue.
 func musicTopic(topic string) bool {
 	return topic == "concierto" || topic == "festival"
 }
@@ -160,6 +158,8 @@ func agendaProvince(venue string) string {
 	return ""
 }
 
+// Reads listing facts only; does not copy editorial descriptions or images.
+// Skip any card without a valid explicit date, an event link and a venue.
 func parseAgenda(r io.Reader, base *url.URL, topic string) ([]Item, bool, error) {
 	data, err := io.ReadAll(io.LimitReader(r, maxFeedBytes+1))
 	if err != nil {
