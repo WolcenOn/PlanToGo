@@ -24,6 +24,8 @@ type dashboardPlanV11 struct {
 	PendingTaskCount     int        `json:"pending_task_count"`
 	MyPendingTaskCount   int        `json:"my_pending_task_count"`
 	OpenPendingTaskCount int        `json:"open_pending_task_count"`
+	RadarItemID          *string    `json:"radar_item_id,omitempty"`
+	RadarCategory        string     `json:"radar_category,omitempty"`
 }
 
 func NewRouterV11(db *pgxpool.Pool, origins []string) http.Handler {
@@ -49,7 +51,7 @@ func (api *API) dashboardV11(w http.ResponseWriter, r *http.Request) {
 		(SELECT COUNT(*)::int FROM plan_date_options o WHERE o.plan_id=p.id),
 		(SELECT COUNT(*)::int FROM tasks t WHERE t.plan_id=p.id AND t.status='pending'),
 		(SELECT COUNT(*)::int FROM tasks t WHERE t.plan_id=p.id AND t.status='pending' AND t.assigned_to_user_id=u.id),
-		(SELECT COUNT(*)::int FROM tasks t WHERE t.plan_id=p.id AND t.status='pending' AND t.assigned_to_user_id IS NULL AND t.assigned_to_guest_name IS NULL)
+		(SELECT COUNT(*)::int FROM tasks t WHERE t.plan_id=p.id AND t.status='pending' AND t.assigned_to_user_id IS NULL AND t.assigned_to_guest_name IS NULL), p.radar_item_id::text, p.radar_category
 		FROM users u
 		JOIN plans p ON p.created_by=u.id OR p.group_id IN (SELECT group_id FROM group_members WHERE user_id=u.id)
 		LEFT JOIN groups g ON g.id=p.group_id
@@ -70,7 +72,7 @@ func (api *API) dashboardV11(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	for rows.Next() {
 		var p dashboardPlanV11
-		if err := rows.Scan(&p.ID, &p.Title, &p.Description, &p.Type, &p.Status, &p.ConfirmedDate, &p.LocationName, &p.GroupID, &p.GroupName, &p.Ownership, &p.Participants, &p.DateOptionCount, &p.PendingTaskCount, &p.MyPendingTaskCount, &p.OpenPendingTaskCount); err != nil {
+		if err := rows.Scan(&p.ID, &p.Title, &p.Description, &p.Type, &p.Status, &p.ConfirmedDate, &p.LocationName, &p.GroupID, &p.GroupName, &p.Ownership, &p.Participants, &p.DateOptionCount, &p.PendingTaskCount, &p.MyPendingTaskCount, &p.OpenPendingTaskCount, &p.RadarItemID, &p.RadarCategory); err != nil {
 			writeError(w, http.StatusInternalServerError, "could not load dashboard")
 			return
 		}

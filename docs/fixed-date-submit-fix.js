@@ -61,9 +61,9 @@
   addStyle("./groups-page.css?v=30");
   addStyle("./calendar-day-page.css?v=30");
   addStyle("./task-subtasks.css?v=30");
-  loadClassic("./dashboard-refinement.js?v=30")
+  loadClassic("./dashboard-refinement.js?v=31")
     .then(() => loadClassic("./groups-page.js?v=30"))
-    .then(() => loadClassic("./calendar-day-page.js?v=30"))
+    .then(() => loadClassic("./calendar-day-page.js?v=31"))
     .then(() => loadClassic("./task-subtasks.js?v=30"))
     .catch(error => console.error("No se pudieron cargar las mejoras", error));
 })();

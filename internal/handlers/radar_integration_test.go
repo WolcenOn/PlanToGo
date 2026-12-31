@@ -1,11 +1,13 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"testing"
 	"time"
@@ -210,5 +212,79 @@ func TestRadarMusicDetailsIntegration(t *testing.T) {
 	got := response.Items[0]
 	if got.Price != "Desde 25 €" || got.Poster == "" || got.Ticket == "" || got.Lineup != "Orquesta Verificada" || got.DetailsCheckedAt == nil || got.Province == nil || *got.Province != "Cádiz" {
 		t.Fatalf("missing event facts: %+v", got)
+	}
+}
+
+func TestRadarCalendarImportIntegration(t *testing.T) {
+	dsn := os.Getenv("RADAR_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("RADAR_TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	db, err := database.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := database.Migrate(ctx, db, "../../migrations"); err != nil {
+		t.Fatal(err)
+	}
+	var id, start, end string
+	err = db.QueryRow(ctx, `INSERT INTO radar_items (source_id,url,title,kind,event_start,event_end,category,venue,price_text,schedule)
+		VALUES ('cadiz-programacion','https://example.org/radar-calendar-ci','CalendarCI Concierto','evento',(now() AT TIME ZONE 'Europe/Madrid')::date+3,(now() AT TIME ZONE 'Europe/Madrid')::date+4,'concierto','Recinto CI','15 €','20:30') RETURNING id::text,event_start::text,event_end::text`).Scan(&id, &start, &end)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Exec(ctx, "DELETE FROM radar_items WHERE id=$1", id)
+	email := "radar-calendar-ci@example.org"
+	defer db.Exec(ctx, "DELETE FROM users WHERE email=$1", email)
+	defer db.Exec(ctx, "DELETE FROM plans WHERE created_by IN (SELECT id FROM users WHERE email=$1)", email)
+	router := NewRadarRouter(db, nil)
+	search := url.Values{"province": {"Cádiz"}, "categories": {"concierto,festival"}, "from": {start}, "to": {end}, "q": {"CalendarCI"}}
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/radar/items?"+search.Encode(), nil))
+	var results struct {
+		Items []radarItemResponse `json:"items"`
+	}
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &results) != nil || len(results.Items) != 1 || results.Items[0].ID != id {
+		t.Fatalf("calendar range lookup failed: %d %s", rec.Code, rec.Body.String())
+	}
+	search.Set("categories", "cine")
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/radar/items?"+search.Encode(), nil))
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &results) != nil || len(results.Items) != 0 {
+		t.Fatalf("category filtering failed: %d %s", rec.Code, rec.Body.String())
+	}
+	body, _ := json.Marshal(addRadarPlanRequest{CreatorName: "Calendar CI", CreatorEmail: email, Date: start, Time: "20:30"})
+	route := "/api/v1/radar/items/" + id + "/add-to-calendar"
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, route, bytes.NewReader(body)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var created struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(rec.Body.Bytes(), &created) != nil || created.ID == "" {
+		t.Fatalf("no plan ID: %s", rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, route, bytes.NewReader(body)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("duplicate import failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var total int
+	if err := db.QueryRow(ctx, "SELECT count(*) FROM plans WHERE radar_item_id=$1", id).Scan(&total); err != nil || total != 1 {
+		t.Fatalf("duplicate personal plans: %d %v", total, err)
+	}
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/dashboard?email="+url.QueryEscape(email), nil))
+	var dashboard struct {
+		Plans []dashboardPlanV11 `json:"plans"`
+	}
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &dashboard) != nil || len(dashboard.Plans) != 1 ||
+		dashboard.Plans[0].ID != created.ID || dashboard.Plans[0].RadarItemID == nil || *dashboard.Plans[0].RadarItemID != id ||
+		dashboard.Plans[0].RadarCategory != "concierto" || dashboard.Plans[0].ConfirmedDate == nil {
+		t.Fatalf("plan not in dashboard: %d %s", rec.Code, rec.Body.String())
 	}
 }

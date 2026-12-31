@@ -101,6 +101,7 @@
     const list = document.querySelector("#day-plans-list");
     list.replaceChildren(...plans.map(planCard));
     document.querySelector("#day-plans-empty").hidden = plans.length > 0;
+    window.PlanRadarCalendar?.renderDay(key);
   }
 
   function setDayView(key, { history = true } = {}) {
