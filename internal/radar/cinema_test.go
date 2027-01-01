@@ -31,9 +31,9 @@ func TestCinemaDirectory(t *testing.T) {
 
 func TestHuelvaCinemaCoverage(t *testing.T) {
 	want := map[string]string{
-		"Artesiete Holea": "https://ssm.artesiete.es/Cine/2/Artesiete-Holea",
+		"Artesiete Holea":            "https://ssm.artesiete.es/Cine/2/Artesiete-Holea",
 		"Cines La Dehesa Islantilla": "https://www.cinesladehesa.com/islantilla/",
-		"Cortegana Cinema": "https://proyecfilmcines.com/cortegana-cinema/",
+		"Cortegana Cinema":           "https://proyecfilmcines.com/cortegana-cinema/",
 	}
 	for _, item := range cinemaOfficialLinks().items {
 		if item.Province != "Huelva" {
