@@ -572,6 +572,9 @@ func TestRadarCinemaIntegration(t *testing.T) {
 	_, err = db.Exec(ctx, `INSERT INTO radar_items (source_id,url,title,kind,category,venue,event_province,event_municipality,website_url,event_start,event_end,event_showtime,schedule) VALUES
 		('agenda-cines-andalucia','https://example.org/cinema-ci-venue','Multicines CineCI','actividad','cine','Calle Prueba','Cádiz','Rota','https://example.org/cartelera',NULL,NULL,NULL,''),
 		('filmagenda-sesiones','https://example.org/cinema-ci-screening','Película CineCI','evento','cine','CineCI','Sevilla','','',((now()+interval '1 day') AT TIME ZONE 'Europe/Madrid')::date,((now()+interval '1 day') AT TIME ZONE 'Europe/Madrid')::date,now()+interval '1 day','18:00'),
+		('huelva-teatros','https://example.org/cinema-ci-huelva','Película Pública CineCI','evento','cine','Gran Teatro','Huelva','Huelva','',((now()+interval '1 day') AT TIME ZONE 'Europe/Madrid')::date,((now()+interval '1 day') AT TIME ZONE 'Europe/Madrid')::date,now()+interval '1 day','20:00'),
+		('huelva-teatros','https://example.org/cinema-ci-ambiguous','CineCI pase sin hora','evento','cine','Gran Teatro','Huelva','Huelva','',((now()+interval '1 day') AT TIME ZONE 'Europe/Madrid')::date,((now()+interval '1 day') AT TIME ZONE 'Europe/Madrid')::date,NULL,'Consultar'),
+		('huelva-teatros','https://example.org/cinema-ci-theatre','CineCI teatro','evento','teatro','Gran Teatro','Huelva','Huelva','',((now()+interval '1 day') AT TIME ZONE 'Europe/Madrid')::date,((now()+interval '1 day') AT TIME ZONE 'Europe/Madrid')::date,now()+interval '1 day','20:00'),
 		('filmagenda-sesiones','https://example.org/cinema-ci-expired','Película CineCI pasada','evento','cine','CineCI','Sevilla','','',(now() AT TIME ZONE 'Europe/Madrid')::date,(now() AT TIME ZONE 'Europe/Madrid')::date,now()-interval '1 minute','10:00')`)
 	if err != nil {
 		t.Fatal(err)
@@ -583,6 +586,7 @@ func TestRadarCinemaIntegration(t *testing.T) {
 	}{
 		{"kind=cines&locality=Rota&province=C%C3%A1diz", true},
 		{"kind=sesiones&q=CineCI&province=Sevilla", false},
+		{"kind=sesiones&q=CineCI&province=Huelva", false},
 	} {
 		rec := httptest.NewRecorder()
 		NewRadarRouter(db, nil).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/radar/items?"+tc.query, nil))

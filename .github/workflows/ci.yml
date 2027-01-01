@@ -56,6 +56,17 @@ jobs:
       - name: Build API
         run: go build ./cmd/api ./cmd/radar
 
+      - name: Smoke test public cinema programmes (external, non-blocking)
+        continue-on-error: true
+        env:
+          RADAR_TEST_LIVE_CINEMA_PUBLIC: '1'
+        run: go test ./internal/radar -run '^TestLiveCinemaPublicProgrammes (external, non-blocking)
+        continue-on-error: true
+        env:
+          RADAR_TEST_LIVE_AGENDA: '1'
+        run: go test ./internal/radar -run '^TestLive(OfficialAgenda|MunicipalSources|CLM|RegionalSources|CinemaDirectory|OSMCinemas)$' -v -count=1
+ -v -count=1
+
       - name: Smoke test public agenda (external, non-blocking)
         continue-on-error: true
         env:

@@ -234,13 +234,20 @@ func parseAgenda(r io.Reader, base *url.URL, topic string) ([]Item, bool, error)
 			continue
 		}
 		province := ""
-		if musicTopic(topic) {
+		if musicTopic(topic) || topic == "cine" {
 			province = agendaProvince(venue)
+		}
+		category := agendaCategory(topic, label)
+		var showtime *time.Time
+		if category == "cine" && (strings.Contains(strings.ToLower(venue), "filmoteca") ||
+			strings.Contains(strings.ToLower(label), "proyección") || strings.Contains(strings.ToLower(label), "proyeccion") ||
+			strings.Contains(strings.ToLower(label), "cineclub")) {
+			showtime = agendaScreeningTime(start, end, schedule)
 		}
 		seen[link] = true
 		items = append(items, Item{
 			URL: link, Title: title, StartDate: &start, EndDate: &end,
-			Category: agendaCategory(topic, label), Venue: venue, Schedule: schedule, Province: province,
+			Category: category, Venue: venue, Schedule: schedule, Province: province, Showtime: showtime,
 		})
 	}
 	if len(items) == 0 && !strings.Contains(" "+nodeText(doc)+" ", " 0 Actividades ") && !strings.Contains(nodeText(doc), "No hay resultados.") {
@@ -258,11 +265,11 @@ func parseAgenda(r io.Reader, base *url.URL, topic string) ([]Item, bool, error)
 
 func fetchAgenda(ctx context.Context, client *http.Client, source Source) (feedResult, error) {
 	base, err := url.Parse(source.FeedURL)
-	if err != nil || base.Scheme != "https" || base.User != nil || base.Hostname() != "www.juntadeandalucia.es" || (base.Path != agendaPath+"actividades" && !(source.EventTopic == "concierto" && base.Path == agendaPath+"actividades/conciertos") && !(source.EventTopic == "festival" && base.Path == agendaPath+"actividades/festivales-de-musica")) {
+	if err != nil || base.Scheme != "https" || base.User != nil || base.Hostname() != "www.juntadeandalucia.es" || (base.Path != agendaPath+"actividades" && !(source.EventTopic == "concierto" && base.Path == agendaPath+"actividades/conciertos") && !(source.EventTopic == "festival" && base.Path == agendaPath+"actividades/festivales-de-musica") && !(source.ID == "agenda-filmoteca" && source.EventTopic == "cine" && base.Path == agendaPath+"actividades/filmoteca-de-andalucia" && base.RawQuery == "")) {
 		return feedResult{}, errors.New("invalid official agenda URL")
 	}
 	timeout := 20 * time.Second
-	if musicTopic(source.EventTopic) {
+	if musicTopic(source.EventTopic) || source.ID == "agenda-filmoteca" {
 		timeout = 45 * time.Second
 	} else if source.EventTopic == "fiesta" || source.EventTopic == "exposicion" {
 		timeout = 35 * time.Second
@@ -271,14 +278,17 @@ func fetchAgenda(ctx context.Context, client *http.Client, source Source) (feedR
 	defer cancel()
 	var result feedResult
 	seen := make(map[string]bool)
+	complete := true
 	pageLimit := agendaPageLimit
-	if musicTopic(source.EventTopic) {
+	if source.ID == "agenda-filmoteca" {
+		pageLimit = 8
+	} else if musicTopic(source.EventTopic) {
 		pageLimit = 12
 	} else if source.EventTopic != "espectaculos" && source.EventTopic != "fiesta" && source.EventTopic != "exposicion" {
 		pageLimit = 3
 	}
 	for page := 0; page < pageLimit; page++ {
-		if page > 0 && (musicTopic(source.EventTopic) || source.EventTopic == "fiesta" || source.EventTopic == "exposicion") {
+		if page > 0 && (source.ID == "agenda-filmoteca" || musicTopic(source.EventTopic) || source.EventTopic == "fiesta" || source.EventTopic == "exposicion") {
 			select {
 			case <-ctx.Done():
 				return feedResult{}, ctx.Err()
@@ -309,12 +319,19 @@ func fetchAgenda(ctx context.Context, client *http.Client, source Source) (feedR
 			return feedResult{}, parseErr
 		}
 		for _, item := range items {
+			if source.ID == "agenda-filmoteca" && item.Province == "" {
+				complete = false
+				continue
+			}
 			if !seen[item.URL] {
 				seen[item.URL] = true
 				result.items = append(result.items, item)
 			}
 		}
 		if !hasNext {
+			if source.ID == "agenda-filmoteca" && len(result.items) > 0 && complete {
+				result.completeSnapshot = true
+			}
 			break
 		}
 	}
