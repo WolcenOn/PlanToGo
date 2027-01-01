@@ -77,7 +77,17 @@ func fetchFeed(ctx context.Context, client *http.Client, source Source) (feedRes
 // Run executes one bounded refresh. A database advisory lock prevents overlapping runs.
 // Only administrator-configured feeds are read; end users cannot supply arbitrary URLs.
 func Run(ctx context.Context, db *pgxpool.Pool, logger *slog.Logger) error {
-	return run(ctx, db, logger, 0)
+	return run(ctx, db, logger, 0, "")
+}
+
+// RunSource forces a single enabled, administrator-configured source to refresh.
+// This shares the scheduler lock, bypasses the normal interval and avoids unrelated feeds.
+func RunSource(ctx context.Context, db *pgxpool.Pool, logger *slog.Logger, sourceID string) error {
+	sourceID = strings.TrimSpace(sourceID)
+	if sourceID == "" {
+		return errors.New("radar source ID is required")
+	}
+	return run(ctx, db, logger, 0, sourceID)
 }
 
 // RefreshDue refreshes only enabled sources that have not been attempted recently.
@@ -86,10 +96,10 @@ func RefreshDue(ctx context.Context, db *pgxpool.Pool, logger *slog.Logger, inte
 	if interval < time.Hour {
 		return errors.New("radar refresh interval must be at least one hour")
 	}
-	return run(ctx, db, logger, interval)
+	return run(ctx, db, logger, interval, "")
 }
 
-func run(ctx context.Context, db *pgxpool.Pool, logger *slog.Logger, interval time.Duration) error {
+func run(ctx context.Context, db *pgxpool.Pool, logger *slog.Logger, interval time.Duration, sourceID string) error {
 	conn, err := db.Acquire(ctx)
 	if err != nil {
 		return err
@@ -100,6 +110,9 @@ func run(ctx context.Context, db *pgxpool.Pool, logger *slog.Logger, interval ti
 		return err
 	}
 	if !locked {
+		if sourceID != "" {
+			return errors.New("radar refresh already running; retry after it finishes")
+		}
 		logger.Info("radar refresh already running")
 		return nil
 	}
@@ -114,14 +127,16 @@ func run(ctx context.Context, db *pgxpool.Pool, logger *slog.Logger, interval ti
 
 	client := newFeedClient()
 	defer client.CloseIdleConnections()
-	if err := enrichMusic(ctx, conn, client, logger); err != nil {
-		logger.Warn("radar music details refresh failed", "error", err)
+	if sourceID == "" {
+		if err := enrichMusic(ctx, conn, client, logger); err != nil {
+			logger.Warn("radar music details refresh failed", "error", err)
+		}
 	}
 
 	rows, err := conn.Query(ctx, `SELECT id, name, feed_url, kind, requires_cultural_match, etag, last_modified, adapter, event_topic
-		FROM radar_sources WHERE enabled AND kind='evento' AND (adapter<>'filmagenda' OR $2::boolean) AND ($1::double precision = 0 OR last_attempt_at IS NULL
+		FROM radar_sources WHERE enabled AND kind='evento' AND ($3::text='' OR id=$3) AND (adapter<>'filmagenda' OR $2::boolean) AND ($1::double precision = 0 OR last_attempt_at IS NULL
 		OR last_attempt_at <= now() - GREATEST($1::double precision * INTERVAL '1 second', CASE WHEN adapter IN ('cadiztourism','cinemadirectory','cinemalinks') THEN INTERVAL '24 hours' WHEN adapter IN ('clm','catalunya','kulturklik') THEN INTERVAL '12 hours' ELSE INTERVAL '0 seconds' END))
-		ORDER BY last_attempt_at NULLS FIRST, CASE WHEN adapter IN ('cadiz','madrid','cadiztourism','clm','catalunya','kulturklik','cinemadirectory','cinemalinks','filmagenda') THEN 0 WHEN event_topic IN ('festival','concierto') THEN 1 WHEN event_topic IN ('espectaculos','fiesta','exposicion') THEN 2 WHEN event_topic='cine' THEN 3 ELSE 4 END, id`, interval.Seconds(), FilmAgendaConfigured())
+		ORDER BY last_attempt_at NULLS FIRST, CASE WHEN adapter IN ('cadiz','madrid','cadiztourism','clm','catalunya','kulturklik','cinemadirectory','cinemalinks','filmagenda') THEN 0 WHEN event_topic IN ('festival','concierto') THEN 1 WHEN event_topic IN ('espectaculos','fiesta','exposicion') THEN 2 WHEN event_topic='cine' THEN 3 ELSE 4 END, id`, interval.Seconds(), FilmAgendaConfigured(), sourceID)
 	if err != nil {
 		return err
 	}
@@ -139,6 +154,9 @@ func run(ctx context.Context, db *pgxpool.Pool, logger *slog.Logger, interval ti
 		return err
 	}
 	if len(sources) == 0 {
+		if sourceID != "" {
+			return errors.New("requested radar source is missing, disabled or not configured")
+		}
 		if interval > 0 {
 			return nil
 		}
