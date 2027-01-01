@@ -14,6 +14,8 @@
     "catalunya-agenda": "https://analisi.transparenciacatalunya.cat/d/rhpv-yr4f",
     "euskadi-kulturklik": "https://opendata.euskadi.eus/catalogo/-/kulturklik-agenda-cultural/",
     "agenda-cines-andalucia": "https://www.juntadeandalucia.es/aaiicc/agendaculturaldeandalucia/espacios/cines",
+    "osm-cines-huelva": "https://www.openstreetmap.org/copyright",
+    "osm-cines-sevilla": "https://www.openstreetmap.org/copyright",
     "filmagenda-sesiones": "https://www.filmagenda.es/partners"
   };
   let offset = 0;
@@ -113,7 +115,7 @@
     const card = element("article", flexible ? "radar-item radar-flexible-item" : "radar-item");
     const badges = element("div", "radar-tags");
     badges.append(element("span", "radar-tag", categories[item.category] || "Plan"), element("span", "radar-region", item.province || item.region));
-    if (flexible) badges.append(element("span", "radar-flexible-tag", item.cinema_venue ? "Cine / sala" : "Sin fecha fija"));
+    if (flexible) badges.append(element("span", "radar-flexible-tag", item.directory_candidate ? "Cine localizado · pendiente de verificar" : item.cinema_venue ? "Cine / sala" : "Sin fecha fija"));
     if (item.showtime_at) badges.append(element("span", "radar-flexible-tag", "Sesión confirmada"));
     const title = element("h3", "", item.title || "Sin título");
     card.append(badges, title);
@@ -126,7 +128,7 @@
     if (item.venue && item.venue !== item.municipality) card.append(element("p", "radar-venue", item.venue));
     if (!item.venue && item.municipality) card.append(element("p", "radar-meta", "Recinto no especificado; consulta la fuente."));
     if (item.schedule) card.append(element("p", "radar-meta", item.schedule));
-    if (flexible) card.append(element("p", "radar-meta", item.cinema_venue ? "Consulta películas, sesiones, disponibilidad y precios en la cartelera del cine." : "Elige día y hora; consulta apertura y reserva con la fuente."));
+    if (flexible && !item.directory_candidate) card.append(element("p", "radar-meta", item.cinema_venue ? "Consulta películas, sesiones, disponibilidad y precios en la cartelera del cine." : "Elige día y hora; consulta apertura y reserva con la fuente."));
     if (item.price_text) {
       card.append(element("p", "radar-price", item.price_text));
     } else if (item.category === "concierto" || item.category === "festival") {
@@ -143,10 +145,10 @@
     if (item.summary) card.append(element("p", "radar-summary", item.summary));
     const actions = element("div", "radar-actions");
     for (const [raw, label, style] of [
-      [item.website_url, "Web / cartelera oficial ↗", "primary-button"],
+      [item.website_url, item.directory_candidate ? "Web indicada (sin verificar) ↗" : "Web / cartelera oficial ↗", "primary-button"],
       [item.ticket_url, "Entradas ↗", "primary-button"],
       [item.poster_url, "Ver cartel original ↗", "secondary-button"],
-      [item.url === item.website_url ? "" : item.url, item.showtime_at ? "Ver sesión original ↗" : "Fuente y detalles ↗", "secondary-button"]
+      [item.url === item.website_url ? "" : item.url, item.directory_candidate ? "Ver ubicación en OpenStreetMap ↗" : item.showtime_at ? "Ver sesión original ↗" : "Fuente y detalles ↗", "secondary-button"]
     ]) {
       const url = safeLink(raw);
       if (!url) continue;
@@ -156,7 +158,7 @@
       link.rel = "noopener noreferrer";
       actions.append(link);
     }
-    if (window.PlanRadarCalendar) actions.append(window.PlanRadarCalendar.addButton(item, filters.get("from") || undefined));
+    if (window.PlanRadarCalendar && !item.directory_candidate) actions.append(window.PlanRadarCalendar.addButton(item, filters.get("from") || undefined));
     if (actions.childElementCount) card.append(actions);
     return card;
   }
@@ -183,7 +185,7 @@
     if (fallbackCinemas.length) {
       const group = element("section", "radar-result-group");
       group.append(element("h3", "radar-group-title", "Cines y carteleras oficiales · sin sesiones importadas"));
-      group.append(element("p", "radar-meta", "Estas salas respetan las provincias y el municipio o lugar seleccionados. La búsqueda por película y las fechas no se aplican al directorio; confirma horarios y precios en cada cartelera."));
+      group.append(element("p", "radar-meta", "Estas fichas respetan las provincias y el municipio o lugar seleccionados. La búsqueda por película y las fechas no se aplican al directorio; algunas fichas son ubicaciones aún sin cartelera verificada."));
       const cards = element("div", "radar-group-grid");
       for (const item of [...fallbackCinemas].sort((a,b) => a.title.localeCompare(b.title, "es"))) cards.append(renderItem(item));
       group.append(cards);
@@ -301,7 +303,7 @@
             if (requestId !== sequence) return;
             if (directoryData.catalogue_version !== 3 || !directoryData.cinema_search) throw Error("Directorio no disponible");
             fallbackCinemas = (Array.isArray(directoryData.items) ? directoryData.items : []).filter(item => item.cinema_venue && item.kind === "actividad" && !item.event_start && (item.venue || item.municipality));
-            status.textContent = coverageMessage + " " + (fallbackCinemas.length ? fallbackCinemas.length + " cines y salas con ficha; consulta sus carteleras." + (directoryData.has_more ? " Para ver más salas, selecciona Cines y salas." : "") : "No hay salas registradas con estos filtros.");
+            status.textContent = coverageMessage + " " + (fallbackCinemas.length ? fallbackCinemas.length + " cines y salas con ficha; consulta las carteleras disponibles y verifica las ubicaciones pendientes." + (directoryData.has_more ? " Para ver más salas, selecciona Cines y salas." : "") : "No hay salas registradas con estos filtros.");
             renderResults();
           } catch (error) {
             if (error.name === "AbortError" || requestId !== sequence) return;

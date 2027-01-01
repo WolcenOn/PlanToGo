@@ -135,7 +135,7 @@ func run(ctx context.Context, db *pgxpool.Pool, logger *slog.Logger, interval ti
 
 	rows, err := conn.Query(ctx, `SELECT id, name, feed_url, kind, requires_cultural_match, etag, last_modified, adapter, event_topic
 		FROM radar_sources WHERE enabled AND kind='evento' AND ($3::text='' OR id=$3) AND (adapter<>'filmagenda' OR $2::boolean) AND ($1::double precision = 0 OR last_attempt_at IS NULL
-		OR last_attempt_at <= now() - GREATEST($1::double precision * INTERVAL '1 second', CASE WHEN adapter IN ('cadiztourism','cinemadirectory','cinemalinks') THEN INTERVAL '24 hours' WHEN adapter IN ('clm','catalunya','kulturklik') THEN INTERVAL '12 hours' ELSE INTERVAL '0 seconds' END))
+		OR last_attempt_at <= now() - GREATEST($1::double precision * INTERVAL '1 second', CASE WHEN adapter='osmcinema' THEN INTERVAL '72 hours' WHEN adapter IN ('cadiztourism','cinemadirectory','cinemalinks') THEN INTERVAL '24 hours' WHEN adapter IN ('clm','catalunya','kulturklik') THEN INTERVAL '12 hours' ELSE INTERVAL '0 seconds' END))
 		ORDER BY last_attempt_at NULLS FIRST, CASE WHEN adapter IN ('cadiz','madrid','cadiztourism','clm','catalunya','kulturklik','cinemadirectory','cinemalinks','filmagenda') THEN 0 WHEN event_topic IN ('festival','concierto') THEN 1 WHEN event_topic IN ('espectaculos','fiesta','exposicion') THEN 2 WHEN event_topic='cine' THEN 3 ELSE 4 END, id`, interval.Seconds(), FilmAgendaConfigured(), sourceID)
 	if err != nil {
 		return err
@@ -208,6 +208,8 @@ func syncSource(ctx context.Context, conn *pgxpool.Conn, client *http.Client, so
 		result, err = fetchCinemaDirectory(ctx, client, source)
 	case "cinemalinks":
 		result = cinemaOfficialLinks()
+	case "osmcinema":
+		result, err = fetchOSMCinemas(ctx, client, source)
 	case "filmagenda":
 		result, err = fetchFilmAgenda(ctx, client, source)
 	default:
@@ -241,7 +243,7 @@ func syncSource(ctx context.Context, conn *pgxpool.Conn, client *http.Client, so
 			continue
 		}
 		kind := source.Kind
-		if (source.Adapter == "clm" || source.Adapter == "catalunya" || source.Adapter == "cinemadirectory" || source.Adapter == "cinemalinks") && item.Kind == "actividad" {
+		if (source.Adapter == "clm" || source.Adapter == "catalunya" || source.Adapter == "cinemadirectory" || source.Adapter == "cinemalinks" || source.Adapter == "osmcinema") && item.Kind == "actividad" {
 			kind = "actividad"
 		}
 		if kind == "normativa" && (strings.Contains(strings.ToLower(item.Title), "subvenciones") || strings.Contains(strings.ToLower(item.Title), "convocatoria")) {

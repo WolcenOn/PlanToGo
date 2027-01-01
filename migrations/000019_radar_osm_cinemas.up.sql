@@ -1,0 +1,6 @@
+ALTER TABLE radar_sources DROP CONSTRAINT radar_sources_adapter_check;
+ALTER TABLE radar_sources ADD CONSTRAINT radar_sources_adapter_check CHECK (adapter IN ('feed','agenda','cadiz','madrid','cadiztourism','clm','catalunya','kulturklik','cinemadirectory','cinemalinks','filmagenda','osmcinema'));
+INSERT INTO radar_sources (id,name,feed_url,region,province,kind,adapter,event_topic,source_attribution) VALUES
+ ('osm-cines-huelva','OpenStreetMap · Cines Huelva','https://overpass-api.de/api/interpreter?data=%5Bout%3Ajson%5D%5Btimeout%3A15%5D%3Barea%5B%22ISO3166-2%22%3D%22ES-H%22%5D%5B%22boundary%22%3D%22administrative%22%5D-%3E.p%3Bnwr%5B%22amenity%22%3D%22cinema%22%5D%28area.p%29%3Bout+tags%3B','Andalucía','Huelva','evento','osmcinema','cine','© OpenStreetMap contributors · ODbL 1.0 · https://www.openstreetmap.org/copyright'),
+ ('osm-cines-sevilla','OpenStreetMap · Cines Sevilla','https://overpass-api.de/api/interpreter?data=%5Bout%3Ajson%5D%5Btimeout%3A15%5D%3Barea%5B%22ISO3166-2%22%3D%22ES-SE%22%5D%5B%22boundary%22%3D%22administrative%22%5D-%3E.p%3Bnwr%5B%22amenity%22%3D%22cinema%22%5D%28area.p%29%3Bout+tags%3B','Andalucía','Sevilla','evento','osmcinema','cine','© OpenStreetMap contributors · ODbL 1.0 · https://www.openstreetmap.org/copyright')
+ ON CONFLICT (id) DO NOTHING;
