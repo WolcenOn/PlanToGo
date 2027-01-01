@@ -598,3 +598,43 @@ func TestRadarCinemaIntegration(t *testing.T) {
 		}
 	}
 }
+
+func TestRadarRunSourceIntegration(t *testing.T) {
+	dsn := os.Getenv("RADAR_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("RADAR_TEST_DATABASE_URL is not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	db, err := database.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := database.Migrate(ctx, db, "../../migrations"); err != nil {
+		t.Fatal(err)
+	}
+	// Both feeds fail locally if attempted, without any network request.
+	_, err = db.Exec(ctx, `INSERT INTO radar_sources (id,name,feed_url,region,kind,last_attempt_at) VALUES
+		('radar-target-ci','Target CI','http://example.invalid/target','Andalucía','evento',now()),
+		('radar-other-ci','Other CI','http://example.invalid/other','Andalucía','evento',NULL)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Exec(context.Background(), "DELETE FROM radar_sources WHERE id IN ('radar-target-ci','radar-other-ci')")
+	if err := radar.RunSource(ctx, db, slog.Default(), "radar-target-ci"); err == nil {
+		t.Fatal("expected failure from targeted non-HTTPS feed")
+	}
+	var targetFailed, otherUntouched bool
+	err = db.QueryRow(ctx, "SELECT last_error IS NOT NULL FROM radar_sources WHERE id='radar-target-ci'").Scan(&targetFailed)
+	if err != nil || !targetFailed {
+		t.Fatalf("target was not refreshed despite recent attempt: %v %v", targetFailed, err)
+	}
+	err = db.QueryRow(ctx, "SELECT last_attempt_at IS NULL AND last_error IS NULL FROM radar_sources WHERE id='radar-other-ci'").Scan(&otherUntouched)
+	if err != nil || !otherUntouched {
+		t.Fatalf("other source was unexpectedly refreshed: %v %v", otherUntouched, err)
+	}
+	if err := radar.RunSource(ctx, db, slog.Default(), "radar-nonexistent-ci"); err == nil {
+		t.Fatal("unknown target should not silently succeed")
+	}
+}

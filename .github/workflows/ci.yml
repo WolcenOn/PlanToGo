@@ -47,6 +47,10 @@ jobs:
           node --check docs/calendar-day-page.js
       - name: Run tests
         run: go test ./...
+      - name: Check standalone radar timezone in Alpine
+        run: |
+          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/radar-timezone.test" ./cmd/radar
+          docker run --rm -v "$RUNNER_TEMP/radar-timezone.test:/radar-timezone.test:ro" alpine:3.21 /radar-timezone.test -test.run '^TestMadridTimezone$' -test.v
       - name: Build API
         run: go build ./cmd/api ./cmd/radar
 

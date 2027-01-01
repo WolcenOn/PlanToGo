@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	_ "time/tzdata" // Embed IANA time zones for the minimal production container.
 )
 
 const filmAgendaURL = "https://data.filmagenda.es/v1/current.json"
@@ -237,8 +238,11 @@ func fetchFilmAgenda(ctx context.Context, _ *http.Client, source Source) (feedRe
 	client := &http.Client{Timeout: 45 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 	defer client.CloseIdleConnections()
 	pointerData, redirect, err := filmRequest(ctx, client, filmAgendaURL, key, 64<<10)
-	if err != nil || redirect != "" {
-		return feedResult{}, errors.New("FilmAgenda pointer could not be loaded")
+	if err != nil {
+		return feedResult{}, fmt.Errorf("FilmAgenda pointer: %w", err)
+	}
+	if redirect != "" {
+		return feedResult{}, errors.New("unexpected FilmAgenda pointer redirect")
 	}
 	var pointer filmPointer
 	if err := json.Unmarshal(pointerData, &pointer); err != nil || pointer.APIVersion != "v1" || !filmSnapshotVersion.MatchString(pointer.SnapshotVersion) || pointer.PublishedAt.IsZero() || pointer.PublishedAt.After(time.Now().Add(time.Hour)) {
@@ -252,8 +256,11 @@ func fetchFilmAgenda(ctx context.Context, _ *http.Client, source Source) (feedRe
 		return feedResult{unchanged: true}, nil
 	}
 	manifestData, redirect, err := filmRequest(ctx, client, pointer.ManifestURL, key, 1<<20)
-	if err != nil || redirect != "" || !matchesSHA(manifestData, pointer.ManifestSHA256) {
-		return feedResult{}, errors.New("FilmAgenda manifest checksum or request failed")
+	if err != nil {
+		return feedResult{}, fmt.Errorf("FilmAgenda manifest: %w", err)
+	}
+	if redirect != "" || !matchesSHA(manifestData, pointer.ManifestSHA256) {
+		return feedResult{}, errors.New("FilmAgenda manifest checksum or redirect invalid")
 	}
 	var manifest filmManifest
 	if err := json.Unmarshal(manifestData, &manifest); err != nil || manifest.APIVersion != "v1" || manifest.SnapshotVersion != pointer.SnapshotVersion ||
@@ -279,8 +286,11 @@ func fetchFilmAgenda(ctx context.Context, _ *http.Client, source Source) (feedRe
 		return feedResult{}, errors.New("invalid FilmAgenda signed download destination")
 	}
 	compressed, redirect, err := filmRequest(ctx, client, signed, "", file.Bytes)
-	if err != nil || redirect != "" || int64(len(compressed)) != file.Bytes || !matchesSHA(compressed, file.SHA256) {
-		return feedResult{}, errors.New("FilmAgenda payload checksum or download failed")
+	if err != nil {
+		return feedResult{}, fmt.Errorf("FilmAgenda payload download: %w", err)
+	}
+	if redirect != "" || int64(len(compressed)) != file.Bytes || !matchesSHA(compressed, file.SHA256) {
+		return feedResult{}, errors.New("FilmAgenda payload checksum, size or redirect invalid")
 	}
 	items, err := parseFilmAgendaPayload(compressed, manifest, time.Now())
 	if err != nil {
