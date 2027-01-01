@@ -29,6 +29,42 @@ func TestCinemaDirectory(t *testing.T) {
 	}
 }
 
+func TestHuelvaCinemaCoverage(t *testing.T) {
+	want := map[string]string{
+		"Artesiete Holea":            "https://ssm.artesiete.es/Cine/2/Artesiete-Holea",
+		"Cines La Dehesa Islantilla": "https://www.cinesladehesa.com/islantilla/",
+		"Cortegana Cinema":           "https://proyecfilmcines.com/cortegana-cinema/",
+	}
+	for _, item := range cinemaOfficialLinks().items {
+		if item.Province != "Huelva" {
+			continue
+		}
+		if want[item.Title] != item.URL || item.Website != item.URL || item.Municipality == "" || item.Kind != "actividad" || item.Category != "cine" || item.StartDate != nil || item.Showtime != nil {
+			t.Fatalf("invalid Huelva directory entry: %+v", item)
+		}
+		delete(want, item.Title)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing Huelva venues: %v", want)
+	}
+	for _, province := range FilmAgendaProvinces() {
+		if province == "Huelva" {
+			t.Fatal("FilmAgenda coverage must not imply unsupported Huelva sessions")
+		}
+	}
+	if len(FilmAgendaProvinces()) != 7 {
+		t.Fatal("unexpected FilmAgenda coverage")
+	}
+}
+
+func TestHuelvaDirectoryCartelera(t *testing.T) {
+	detail := []byte(`<main id="main-content"><a href="/aaiicc/agendaculturaldeandalucia/huelva">Huelva</a><a href="/aaiicc/agendaculturaldeandalucia/espacios/cines">Cines</a><a href="#"><span class="text_base text-accent">Av. del Decano, Punta Umbría, Huelva</span></a></main>`)
+	item, ok, err := cinemaDetail(detail, cinemaListing{URL: "https://www.juntadeandalucia.es/aaiicc/agendaculturaldeandalucia/espacios/cine-al-andalus-punta-umbria", Title: "Cine Al Andalus Punta Umbría"})
+	if err != nil || !ok || item.Website != "https://cineapolis.es/Cine/8/puntaumbria" {
+		t.Fatalf("missing official direct link: %+v %v %v", item, ok, err)
+	}
+}
+
 func TestFilmAgendaPayload(t *testing.T) {
 	now := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
 	var record filmRecord

@@ -43,6 +43,8 @@ jobs:
         run: |
           node --check docs/radar.js
           node tests/radar-search.cjs
+          node --check docs/railway-costs.js
+          node tests/railway-costs.cjs
           node --check docs/radar-calendar.js
           node --check docs/calendar-day-page.js
       - name: Run tests
@@ -58,4 +60,4 @@ jobs:
         continue-on-error: true
         env:
           RADAR_TEST_LIVE_AGENDA: '1'
-        run: go test ./internal/radar -run '^TestLive(OfficialAgenda|MunicipalSources|CLM|RegionalSources|CinemaDirectory)$' -v -count=1
+        run: go test ./internal/radar -run '^TestLive(OfficialAgenda|MunicipalSources|CLM|RegionalSources|CinemaDirectory|OSMCinemas)$' -v -count=1

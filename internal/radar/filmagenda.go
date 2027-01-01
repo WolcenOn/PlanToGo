@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 	_ "time/tzdata" // Embed IANA time zones for the minimal production container.
@@ -92,6 +93,17 @@ type filmRecord struct {
 var filmAgendaProvinces = map[string]string{
 	"madrid": "Madrid", "barcelona": "Barcelona", "sevilla": "Sevilla", "malaga": "Málaga",
 	"granada": "Granada", "bilbao": "Bizkaia", "donostia": "Gipuzkoa",
+}
+
+// FilmAgendaProvinces is the configured geographic coverage, not a claim
+// that every cinema or every date within each province has sessions.
+func FilmAgendaProvinces() []string {
+	provinces := make([]string, 0, len(filmAgendaProvinces))
+	for _, province := range filmAgendaProvinces {
+		provinces = append(provinces, province)
+	}
+	sort.Strings(provinces)
+	return provinces
 }
 
 func filmScreeningItem(record filmRecord, row filmScreening, now time.Time, zone *time.Location) (Item, bool) {

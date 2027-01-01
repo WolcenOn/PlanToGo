@@ -131,6 +131,18 @@ func cinemaDetail(data []byte, listing cinemaListing) (Item, bool, error) {
 	if programme != "" {
 		website = programme
 	}
+	// Verified direct operator links supplement incomplete directory entries.
+	// Match the exact official listing, not a fuzzy name or a guessed URL.
+	switch base.Path {
+	case agendaPath + "espacios/cine-al-andalus-punta-umbria":
+		if website == "" {
+			website = "https://cineapolis.es/Cine/8/puntaumbria"
+		}
+	case agendaPath + "espacios/cinevip-lepe-0":
+		if website == "" || website == "https://cinevip.es/" {
+			website = "https://cinevip.es/cartelera"
+		}
+	}
 	return Item{
 		Kind: "actividad", URL: listing.URL, Title: listing.Title, Province: province,
 		Municipality: town, Venue: address, Category: "cine", Website: website, DetailsKnown: true,
@@ -213,6 +225,9 @@ func cinemaOfficialLinks() feedResult {
 		{Title: "Multicines Rosaleda", Province: "Málaga", Municipality: "Málaga", Venue: "Centro Comercial Rosaleda", URL: "https://www.compraentradas.com/Cine/56/multicines-rosaleda"},
 		{Title: "Metromar Cinemas", Province: "Sevilla", Municipality: "Mairena del Aljarafe", Venue: "Centro Comercial Metromar", URL: "https://www.compraentradas.com/Cine/10/metromar-cinemas"},
 		{Title: "Multicines Los Arcos", Province: "Sevilla", Municipality: "Sevilla", Venue: "Centro Comercial Los Arcos", URL: "https://www.compraentradas.com/Cine/39/multicines-los-arcos"},
+		{Title: "Artesiete Holea", Province: "Huelva", Municipality: "Huelva", Venue: "Centro Comercial Holea", URL: "https://ssm.artesiete.es/Cine/2/Artesiete-Holea"},
+		{Title: "Cines La Dehesa Islantilla", Province: "Huelva", Municipality: "Islantilla", Venue: "Centro Comercial Islantilla · Carretera Isla Cristina - La Antilla", URL: "https://www.cinesladehesa.com/islantilla/"},
+		{Title: "Cortegana Cinema", Province: "Huelva", Municipality: "Cortegana", Venue: "Cortegana Cinema", URL: "https://proyecfilmcines.com/cortegana-cinema/"},
 		{Title: "Cinemes Amposta 11 Sales", Province: "Tarragona", Municipality: "Amposta", Venue: "Polígono Les Tosses", URL: "https://www.compraentradas.com/Cine/55/cinemes-amposta-11-sales"},
 	}
 	for i := range items {
@@ -222,6 +237,6 @@ func cinemaOfficialLinks() feedResult {
 		items[i].DetailsKnown = true
 		items[i].Summary = "Enlace directo al cine. Comprueba películas, horarios y precios en su web oficial."
 	}
-	verified := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+	verified := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	return feedResult{items: items, completeSnapshot: true, sourceUpdatedAt: &verified}
 }
