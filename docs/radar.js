@@ -12,7 +12,10 @@
   const regionalProvinces = ["Barcelona", "Girona", "Lleida", "Tarragona", "Álava", "Bizkaia", "Gipuzkoa"];
   const sourceCatalogues = {
     "catalunya-agenda": "https://analisi.transparenciacatalunya.cat/d/rhpv-yr4f",
-    "euskadi-kulturklik": "https://opendata.euskadi.eus/catalogo/-/kulturklik-agenda-cultural/"
+    "euskadi-kulturklik": "https://opendata.euskadi.eus/catalogo/-/kulturklik-agenda-cultural/",
+    "agenda-cines-andalucia": "https://www.juntadeandalucia.es/aaiicc/agendaculturaldeandalucia/espacios/cines",
+    "cines-enlaces-oficiales": "https://www.compraentradas.com/Cines",
+    "filmagenda-sesiones": "https://www.filmagenda.es/partners"
   };
   let offset = 0;
   let sequence = 0;
@@ -42,7 +45,11 @@
   }
 
   function updateDateRange() {
-    const custom = form.elements.when.value === "custom";
+    const cinemas = form.elements.scope.value === "cines";
+    const cinemaScope = cinemas || form.elements.scope.value === "sesiones";
+    form.elements.when.disabled = cinemas;
+    for (const input of categoryInputs) input.disabled = cinemaScope;
+    const custom = !cinemas && form.elements.when.value === "custom";
     dateRange.hidden = !custom;
     for (const input of [form.elements.from, form.elements.to]) {
       input.disabled = !custom;
@@ -66,7 +73,9 @@
     if (provinces.length === 1) params.set("province", provinces[0]);
     else if (provinces.length !== provinceInputs.length) params.set("provinces", provinces.join(","));
     const chosenCategories = selected(categoryInputs);
-    if (chosenCategories.length && chosenCategories.length !== categoryInputs.length) params.set("categories", chosenCategories.join(","));
+    if (["cines", "sesiones"].includes(params.get("kind"))) params.set("category", "cine");
+    else if (chosenCategories.length && chosenCategories.length !== categoryInputs.length) params.set("categories", chosenCategories.join(","));
+    if (params.get("kind") === "cines") return params;
     const when = form.elements.when.value;
     if (when === "custom") {
       const from = form.elements.from.value, to = form.elements.to.value;
@@ -104,7 +113,8 @@
     const card = element("article", flexible ? "radar-item radar-flexible-item" : "radar-item");
     const badges = element("div", "radar-tags");
     badges.append(element("span", "radar-tag", categories[item.category] || "Plan"), element("span", "radar-region", item.province || item.region));
-    if (flexible) badges.append(element("span", "radar-flexible-tag", "Sin fecha fija"));
+    if (flexible) badges.append(element("span", "radar-flexible-tag", item.cinema_venue ? "Cine / sala" : "Sin fecha fija"));
+    if (item.showtime_at) badges.append(element("span", "radar-flexible-tag", "Sesión confirmada"));
     const title = element("h3", "", item.title || "Sin título");
     card.append(badges, title);
     const start = date(item.event_start);
@@ -116,7 +126,7 @@
     if (item.venue && item.venue !== item.municipality) card.append(element("p", "radar-venue", item.venue));
     if (!item.venue && item.municipality) card.append(element("p", "radar-meta", "Recinto no especificado; consulta la fuente."));
     if (item.schedule) card.append(element("p", "radar-meta", item.schedule));
-    if (flexible) card.append(element("p", "radar-meta", "Elige día y hora; consulta apertura y reserva con la fuente."));
+    if (flexible) card.append(element("p", "radar-meta", item.cinema_venue ? "Consulta películas, sesiones, disponibilidad y precios en la cartelera del cine." : "Elige día y hora; consulta apertura y reserva con la fuente."));
     if (item.price_text) {
       card.append(element("p", "radar-price", item.price_text));
     } else if (item.category === "concierto" || item.category === "festival") {
@@ -127,14 +137,16 @@
       lineup.append(element("strong", "", "Artistas anunciados: "), document.createTextNode(item.lineup_text));
       card.append(lineup);
     }
-    card.append(element("p", "radar-meta", "Fuente: " + item.source + (item.last_seen_at ? " · Consultado: " + date(item.last_seen_at) : "")));
-    if (item.source_updated_at) card.append(element("p", "radar-meta", "Actualización del catálogo original: " + date(item.source_updated_at)));
+    card.append(element("p", "radar-meta", "Fuente: " + item.source + (item.last_seen_at && item.source !== "PlanToGo · enlaces oficiales de salas" ? " · Consultado: " + date(item.last_seen_at) : "")));
+    if (item.source_attribution) card.append(element("p", "radar-meta", item.source_attribution + " · Selección y formato adaptados por PlanToGo."));
+    if (item.source_updated_at) card.append(element("p", "radar-meta", (item.source === "PlanToGo · enlaces oficiales de salas" ? "Enlace revisado manualmente: " : "Actualización del catálogo original: ") + date(item.source_updated_at)));
     if (item.summary) card.append(element("p", "radar-summary", item.summary));
     const actions = element("div", "radar-actions");
     for (const [raw, label, style] of [
+      [item.website_url, "Web / cartelera oficial ↗", "primary-button"],
       [item.ticket_url, "Entradas ↗", "primary-button"],
       [item.poster_url, "Ver cartel original ↗", "secondary-button"],
-      [item.url, "Fuente y detalles ↗", "secondary-button"]
+      [item.url === item.website_url ? "" : item.url, item.showtime_at ? "Ver sesión original ↗" : "Fuente y detalles ↗", "secondary-button"]
     ]) {
       const url = safeLink(raw);
       if (!url) continue;
@@ -161,10 +173,10 @@
     const ordered = [...groups.entries()].sort(([a],[b]) => groupBy === "province" ? a.localeCompare(b, "es") : a.localeCompare(b));
     const nodes = ordered.map(([key, items]) => {
       const group = element("section", "radar-result-group");
-      const heading = element("h3", "radar-group-title", groupBy === "province" ? key : key === "~flex" ? "Actividades flexibles · elige el día" : key ? date(key) : "Ya iniciados al comienzo del periodo");
+      const heading = element("h3", "radar-group-title", groupBy === "province" ? key : key === "~flex" ? (filters.get("kind") === "cines" ? "Cines y salas" : "Actividades flexibles · elige el día") : key ? date(key) : "Ya iniciados al comienzo del periodo");
       heading.append(element("span", "radar-group-count", items.length + (items.length === 1 ? " plan" : " planes")));
       const cards = element("div", "radar-group-grid");
-      for (const item of [...items].sort((a,b) => (a.event_start || "9999").localeCompare(b.event_start || "9999") || a.title.localeCompare(b.title, "es"))) cards.append(renderItem(item));
+      for (const item of [...items].sort((a,b) => (a.event_start || "9999").localeCompare(b.event_start || "9999") || (a.showtime_at || "").localeCompare(b.showtime_at || "") || a.title.localeCompare(b.title, "es"))) cards.append(renderItem(item));
       group.append(heading, cards);
       return group;
     });
@@ -184,12 +196,13 @@
       const empty = sources.filter(item => item.status === "empty").length;
       const stale = sources.filter(item => item.status === "stale").length;
       const pending = sources.filter(item => item.status === "pending").length;
-      sourceStatus.textContent = sources.length + " canales configurados · " + ok + (data.source_quality ? " con planes vigentes" : " actualizados") + (errors ? " · " + errors + " con incidencias" : "") + (empty ? " · " + empty + " sin planes vigentes" : "") + (stale ? " · " + stale + " sin consulta reciente" : "") + (pending ? " · " + pending + " pendientes" : "");
+      const configuration = sources.filter(item => item.status === "configuration").length;
+      sourceStatus.textContent = sources.length + " canales configurados · " + ok + (data.source_quality ? " con planes vigentes" : " actualizados") + (errors ? " · " + errors + " con incidencias" : "") + (empty ? " · " + empty + " sin planes vigentes" : "") + (stale ? " · " + stale + " sin consulta reciente" : "") + (pending ? " · " + pending + " pendientes" : "") + (configuration ? " · " + configuration + " por configurar" : "");
       sourceList.replaceChildren(...sources.map(item => {
-        const labels = {ok: "Consultada", error: "Incidencia de actualización", empty: "Sin planes vigentes", stale: "Sin consulta reciente", pending: "Pendiente de primera consulta"};
+        const labels = {ok: "Consultada", error: "Incidencia de actualización", empty: "Sin planes vigentes", stale: "Sin consulta reciente", pending: "Pendiente de primera consulta", configuration: "Requiere acceso a la API de FilmAgenda"};
         const row = element("li", "", item.name + " — " + (labels[item.status] || "Estado desconocido"));
-        if (item.last_success_at) row.append(element("p", "radar-meta", "Última consulta correcta: " + new Date(item.last_success_at).toLocaleString("es-ES", {timeZone: "Europe/Madrid"})));
-        if (item.source_updated_at) row.append(element("p", "radar-meta", "Actualización publicada: " + new Date(item.source_updated_at).toLocaleString("es-ES", {timeZone: "Europe/Madrid"})));
+        if (item.last_success_at) row.append(element("p", "radar-meta", (item.id === "cines-enlaces-oficiales" ? "Última carga del catálogo manual: " : "Última consulta correcta: ") + new Date(item.last_success_at).toLocaleString("es-ES", {timeZone: "Europe/Madrid"})));
+        if (item.source_updated_at) row.append(element("p", "radar-meta", (item.id === "cines-enlaces-oficiales" ? "Fecha de revisión de enlaces: " : "Actualización publicada: ") + new Date(item.source_updated_at).toLocaleString("es-ES", {timeZone: "Europe/Madrid"})));
         if (item.last_attempt_at && item.status === "error") row.append(element("p", "radar-meta", "Último intento: " + new Date(item.last_attempt_at).toLocaleString("es-ES", {timeZone: "Europe/Madrid"})));
         if (data.source_quality) row.append(element("p", "radar-meta", item.events + " eventos · " + item.activities + " actividades · " + item.with_schedule + " con horario · " + item.with_price + " con precio/disponibilidad · " + item.with_tickets + " con entradas"));
         if (sourceCatalogues[item.id]) {
@@ -231,6 +244,7 @@
     try {
       const response = await fetch(apiBase + "/api/v1/radar/items?" + params, {signal: activeRequest.signal, cache: "no-store"});
       if (!response.ok) {
+        if (response.status === 400 && ["cines", "sesiones"].includes(params.get("kind"))) throw Error("El servidor todavía no está actualizado a la búsqueda de cines.");
         if (response.status === 400 && params.has("from")) throw Error("El servidor aún no admite este intervalo de fechas o el filtro no es válido.");
         throw Error("El catálogo cultural no está disponible. Inténtalo más tarde.");
       }
@@ -243,15 +257,18 @@
         status.textContent = "La agenda de ocio está pendiente de actualización en el servidor. No se mostrarán noticias ni publicaciones antiguas.";
         return;
       }
+      const scope = params.get("kind");
+      if (["cines", "sesiones"].includes(scope) && !data.cinema_search) { status.textContent = "La búsqueda de cines está pendiente de actualización en el servidor."; return; }
       const rawItems = Array.isArray(data.items) ? data.items : [];
-      const items = rawItems.filter(item => (item.kind === "evento" && params.get("kind") !== "actividad" && date(item.event_start) || item.kind === "actividad" && !item.event_start && params.get("kind") !== "evento") && (item.venue || item.municipality));
+      const items = rawItems.filter(item => (scope === "cines" ? item.cinema_venue && item.kind === "actividad" : scope === "sesiones" ? item.kind === "evento" && item.showtime_at : true) && (item.kind === "evento" && params.get("kind") !== "actividad" && date(item.event_start) || item.kind === "actividad" && !item.event_start && params.get("kind") !== "evento") && (item.venue || item.municipality));
       const known = new Set(shownItems.map(item => item.id));
       for (const item of items) if (!known.has(item.id)) { shownItems.push(item); known.add(item.id); }
       offset += rawItems.length;
       more.hidden = !data.has_more || rawItems.length === 0;
       renderResults();
       const count = shownItems.length;
-      status.textContent = count ? count + " planes mostrados" + (more.hidden ? "." : " · hay más resultados.") : "No hay próximos planes con estos filtros. Prueba otras provincias, categorías o fechas, o consulta el estado de las fuentes.";
+      const noun = scope === "cines" ? " cines y salas" : scope === "sesiones" ? " sesiones" : " planes mostrados";
+      status.textContent = count ? count + noun + (more.hidden ? "." : " · hay más resultados.") : scope === "sesiones" && !data.film_sessions_configured ? "Las sesiones automáticas de FilmAgenda están pendientes de configurar. Mientras tanto, busca Cines y salas para consultar sus carteleras oficiales." : scope === "cines" ? "No hay salas registradas con estos filtros. Amplía las provincias o consulta los directorios externos." : "No hay próximos planes con estos filtros. Prueba otras provincias, categorías o fechas, o consulta el estado de las fuentes.";
     } catch (error) {
       if (error.name === "AbortError" || requestId !== sequence) return;
       status.textContent = error.message || "El catálogo cultural no está disponible. Inténtalo más tarde.";
@@ -270,6 +287,7 @@
     updateFilterCounts();
   });
   form.elements.when.addEventListener("change", updateDateRange);
+  form.elements.scope.addEventListener("change", updateDateRange);
   for (const button of groupButtons) button.addEventListener("click", () => {
     groupBy = button.dataset.radarGroup;
     for (const choice of groupButtons) choice.setAttribute("aria-pressed", String(choice === button));

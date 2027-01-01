@@ -551,3 +551,50 @@ func TestRegionalSourceQualityIntegration(t *testing.T) {
 	}
 	t.Fatal("Catalunya source missing")
 }
+
+func TestRadarCinemaIntegration(t *testing.T) {
+	dsn := os.Getenv("RADAR_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("RADAR_TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	db, err := database.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := database.Migrate(ctx, db, "../../migrations"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, "UPDATE radar_sources SET source_updated_at=now(),source_attribution='FilmAgenda CI' WHERE id='filmagenda-sesiones'"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(ctx, `INSERT INTO radar_items (source_id,url,title,kind,category,venue,event_province,event_municipality,website_url,event_start,event_end,event_showtime,schedule) VALUES
+		('agenda-cines-andalucia','https://example.org/cinema-ci-venue','Multicines CineCI','actividad','cine','Calle Prueba','Cádiz','Rota','https://example.org/cartelera',NULL,NULL,NULL,''),
+		('filmagenda-sesiones','https://example.org/cinema-ci-screening','Película CineCI','evento','cine','CineCI','Sevilla','','',((now()+interval '1 day') AT TIME ZONE 'Europe/Madrid')::date,((now()+interval '1 day') AT TIME ZONE 'Europe/Madrid')::date,now()+interval '1 day','18:00'),
+		('filmagenda-sesiones','https://example.org/cinema-ci-expired','Película CineCI pasada','evento','cine','CineCI','Sevilla','','',(now() AT TIME ZONE 'Europe/Madrid')::date,(now() AT TIME ZONE 'Europe/Madrid')::date,now()-interval '1 minute','10:00')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Exec(ctx, "DELETE FROM radar_items WHERE url LIKE 'https://example.org/cinema-ci-%'")
+	for _, tc := range []struct {
+		query string
+		cines bool
+	}{
+		{"kind=cines&locality=Rota&province=C%C3%A1diz", true},
+		{"kind=sesiones&q=CineCI&province=Sevilla", false},
+	} {
+		rec := httptest.NewRecorder()
+		NewRadarRouter(db, nil).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/radar/items?"+tc.query, nil))
+		var response struct {
+			Items []radarItemResponse `json:"items"`
+		}
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &response) != nil || len(response.Items) != 1 {
+			t.Fatalf("unexpected cinema search: %s %d %s", tc.query, rec.Code, rec.Body.String())
+		}
+		item := response.Items[0]
+		if item.CinemaVenue != tc.cines || (tc.cines && item.Website == "") || (!tc.cines && (item.Showtime == nil || item.Attribution == "")) {
+			t.Fatalf("unexpected cinema item: %+v", item)
+		}
+	}
+}

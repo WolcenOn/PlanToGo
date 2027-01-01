@@ -81,10 +81,11 @@ func (api *API) addRadarPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var title, venue, sourceURL, ticket, price, schedule, category, start, end, sourceName, kind string
-	err = tx.QueryRow(ctx, `SELECT i.title,COALESCE(NULLIF(i.venue,''),i.event_municipality),i.url,i.ticket_url,i.price_text,i.schedule,i.category,COALESCE(i.event_start::text,''),COALESCE(COALESCE(i.event_end,i.event_start)::text,''),s.name,i.kind
+	var title, venue, sourceURL, ticket, price, schedule, category, start, end, sourceName, kind, website, attribution string
+	var showtime *time.Time
+	err = tx.QueryRow(ctx, `SELECT i.title,COALESCE(NULLIF(i.venue,''),i.event_municipality),i.url,i.ticket_url,i.price_text,i.schedule,i.category,COALESCE(i.event_start::text,''),COALESCE(COALESCE(i.event_end,i.event_start)::text,''),s.name,i.kind,i.website_url,i.event_showtime,s.source_attribution
 		FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE i.id=$1 AND NOT i.withdrawn AND s.enabled AND s.kind='evento' AND i.kind IN ('evento','actividad') AND (i.venue<>'' OR i.event_municipality<>'')
-		AND ((i.kind='evento' AND i.event_start IS NOT NULL AND COALESCE(i.event_end,i.event_start)>=(now() AT TIME ZONE 'Europe/Madrid')::date) OR (i.kind='actividad' AND i.event_start IS NULL)) AND i.last_seen_at>=now()-CASE WHEN s.adapter IN ('catalunya','kulturklik') THEN INTERVAL '48 hours' ELSE INTERVAL '7 days' END`, eventID).Scan(&title, &venue, &sourceURL, &ticket, &price, &schedule, &category, &start, &end, &sourceName, &kind)
+		AND ((i.kind='evento' AND i.event_start IS NOT NULL AND COALESCE(i.event_end,i.event_start)>=(now() AT TIME ZONE 'Europe/Madrid')::date) OR (i.kind='actividad' AND i.event_start IS NULL)) AND (i.event_showtime IS NULL OR i.event_showtime>now()) AND (s.adapter<>'filmagenda' OR s.source_updated_at>=now()-INTERVAL '48 hours') AND i.last_seen_at>=now()-CASE WHEN s.adapter IN ('catalunya','kulturklik','filmagenda') THEN INTERVAL '48 hours' ELSE INTERVAL '7 days' END`, eventID).Scan(&title, &venue, &sourceURL, &ticket, &price, &schedule, &category, &start, &end, &sourceName, &kind, &website, &showtime, &attribution)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "event no longer available")
 		return
@@ -97,6 +98,13 @@ func (api *API) addRadarPlan(w http.ResponseWriter, r *http.Request) {
 	if input.Date < time.Now().In(zone).Format("2006-01-02") || (!reusable && (input.Date < start || input.Date > end)) {
 		writeError(w, http.StatusBadRequest, "choose a day within the announced event dates")
 		return
+	}
+	if showtime != nil {
+		if showtime.In(zone).Format("2006-01-02 15:04") != value {
+			writeError(w, http.StatusBadRequest, "choose the published screening time")
+			return
+		}
+		confirmed = *showtime
 	}
 	var description []string
 	if reusable {
@@ -111,6 +119,12 @@ func (api *API) addRadarPlan(w http.ResponseWriter, r *http.Request) {
 		description = append(description, "Precio anunciado: "+price)
 	}
 	description = append(description, "Fuente: "+sourceURL)
+	if website != "" && website != sourceURL {
+		description = append(description, "Web / cartelera oficial: "+website)
+	}
+	if attribution != "" {
+		description = append(description, attribution, "Selección y formato adaptados por PlanToGo. Licencia: https://creativecommons.org/licenses/by/4.0/")
+	}
 	if ticket != "" && ticket != sourceURL {
 		description = append(description, "Entradas: "+ticket)
 	}
