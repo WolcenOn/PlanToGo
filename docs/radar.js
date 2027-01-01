@@ -16,7 +16,9 @@
     "agenda-cines-andalucia": "https://www.juntadeandalucia.es/aaiicc/agendaculturaldeandalucia/espacios/cines",
     "osm-cines-huelva": "https://www.openstreetmap.org/copyright",
     "osm-cines-sevilla": "https://www.openstreetmap.org/copyright",
-    "filmagenda-sesiones": "https://www.filmagenda.es/partners"
+    "filmagenda-sesiones": "https://www.filmagenda.es/partners",
+    "agenda-filmoteca": "https://www.juntadeandalucia.es/aaiicc/agendaculturaldeandalucia/actividades/filmoteca-de-andalucia",
+    "huelva-teatros": "https://entradas.huelva.es/"
   };
   let offset = 0;
   let sequence = 0;
@@ -215,7 +217,7 @@
         if (item.last_success_at) row.append(element("p", "radar-meta", (item.id === "cines-enlaces-oficiales" ? "Última carga del catálogo manual: " : "Última consulta correcta: ") + new Date(item.last_success_at).toLocaleString("es-ES", {timeZone: "Europe/Madrid"})));
         if (item.source_updated_at) row.append(element("p", "radar-meta", (item.id === "cines-enlaces-oficiales" ? "Última revisión del catálogo manual: " : "Actualización publicada: ") + new Date(item.source_updated_at).toLocaleString("es-ES", {timeZone: "Europe/Madrid"})));
         if (item.last_attempt_at && item.status === "error") row.append(element("p", "radar-meta", "Último intento: " + new Date(item.last_attempt_at).toLocaleString("es-ES", {timeZone: "Europe/Madrid"})));
-        if (data.source_quality) row.append(element("p", "radar-meta", item.events + " eventos · " + item.activities + " actividades · " + item.with_schedule + " con horario · " + item.with_price + " con precio/disponibilidad · " + item.with_tickets + " con entradas"));
+        if (data.source_quality) row.append(element("p", "radar-meta", item.events + " eventos · " + item.activities + " actividades · " + item.with_schedule + " con horario · " + item.with_price + " con tarifa publicada · " + item.with_tickets + " con entradas" + (item.with_sessions ? " · " + item.with_sessions + " sesiones confirmadas" : "")));
         if (sourceCatalogues[item.id]) {
           const link = element("a", "radar-link", "Catálogo original y condiciones");
           link.href = sourceCatalogues[item.id]; link.target = "_blank"; link.rel = "noopener noreferrer";
@@ -280,13 +282,17 @@
       renderResults();
       const count = shownItems.length;
       const noun = scope === "cines" ? " cines y salas" : scope === "sesiones" ? " sesiones" : " planes mostrados";
-      status.textContent = count ? count + noun + (more.hidden ? "." : " · hay más resultados.") : scope === "sesiones" && !data.film_sessions_configured ? "Las sesiones automáticas de FilmAgenda están pendientes de configurar. Mientras tanto, busca Cines y salas para consultar sus carteleras oficiales." : scope === "cines" ? "No hay salas registradas con estos filtros. Amplía las provincias o consulta los directorios externos." : "No hay próximos planes con estos filtros. Prueba otras provincias, categorías o fechas, o consulta el estado de las fuentes.";
+      status.textContent = count ? count + noun + (more.hidden ? "." : " · hay más resultados.") : scope === "sesiones" && !data.film_sessions_configured ? (data.public_cinema_sessions ? "No hay proyecciones confirmadas con estos filtros. FilmAgenda está pendiente de configurar." : "Las sesiones automáticas de FilmAgenda están pendientes de configurar. Mientras tanto, busca Cines y salas para consultar sus carteleras oficiales.") : scope === "cines" ? "No hay salas registradas con estos filtros. Amplía las provincias o consulta los directorios externos." : "No hay próximos planes con estos filtros. Prueba otras provincias, categorías o fechas, o consulta el estado de las fuentes.";
       if (scope === "sesiones" && Array.isArray(data.film_session_provinces)) {
         const requested = chosenProvinces.filter(Boolean);
         const selectedProvinces = requested.length ? requested : provinceInputs.map(input => input.value);
         const unsupported = selectedProvinces.filter(p => !data.film_session_provinces.includes(p));
-        if (unsupported.length === selectedProvinces.length || (data.film_sessions_configured && !count && unsupported.length)) {
-          const coverageMessage = unsupported.length === selectedProvinces.length
+        if (data.public_cinema_sessions && count) {
+          if (unsupported.length) status.textContent += " FilmAgenda no cubre " + unsupported.join(", ") + "; las proyecciones de otras fuentes también se incluyen.";
+        } else if ((data.public_cinema_sessions && !count && unsupported.length) || (!data.public_cinema_sessions && (unsupported.length === selectedProvinces.length || (data.film_sessions_configured && !count && unsupported.length)))) {
+          const coverageMessage = data.public_cinema_sessions
+            ? "No hay sesiones confirmadas con estos filtros. FilmAgenda aún no ofrece sesiones en " + unsupported.join(", ") + "."
+            : unsupported.length === selectedProvinces.length
             ? "FilmAgenda aún no ofrece sesiones en " + unsupported.join(", ") + "."
             : "No hay sesiones importadas con estos filtros. FilmAgenda solo cubre " + data.film_session_provinces.join(", ") + ".";
           status.textContent = coverageMessage + " Consultando las carteleras de las salas registradas…";
@@ -309,7 +315,7 @@
             if (error.name === "AbortError" || requestId !== sequence) return;
             status.textContent = coverageMessage + " El directorio no está disponible en este momento.";
           }
-        } else if (!requested.length || unsupported.length) {
+        } else if (!data.public_cinema_sessions && (!requested.length || unsupported.length)) {
           status.textContent += " Cobertura de sesiones automáticas limitada a: " + data.film_session_provinces.join(", ") + ". Para otras provincias, selecciona Cines y salas.";
         }
       }

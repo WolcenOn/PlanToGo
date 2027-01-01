@@ -81,7 +81,7 @@ func parseMusicDetail(r io.Reader, base *url.URL) (musicDetail, error) {
 				}
 			}
 		}
-		if result.Ticket == "" && (label == "entradas" || strings.Contains(label, "comprar entradas") || label == "venta de entradas") {
+		if result.Ticket == "" && (label == "entradas" || strings.Contains(label, "comprar entradas") || label == "venta de entradas" || strings.Contains(label, "reservar su entrada") || strings.Contains(label, "reservar entrada")) {
 			result.Ticket = u.String()
 		}
 	}
@@ -179,13 +179,13 @@ func enrichMusic(ctx context.Context, conn *pgxpool.Conn, client *http.Client, l
 	rows, err := conn.Query(ctx, `SELECT i.url FROM radar_items i JOIN radar_sources s ON s.id=i.source_id
 		WHERE s.enabled AND s.adapter='agenda' AND i.kind='evento'
 		AND i.url LIKE 'https://www.juntadeandalucia.es/aaiicc/agendaculturaldeandalucia/evento/%'
-		AND i.category IN ('concierto','festival','flamenco','espectaculo','teatro')
+		AND i.category IN ('concierto','festival','flamenco','espectaculo','teatro','cine')
 		AND i.title NOT ILIKE 'programación de actividades%'
 		AND COALESCE(i.event_end,i.event_start) >= (now() AT TIME ZONE 'Europe/Madrid')::date
 		AND i.last_seen_at >= now()-INTERVAL '7 days'
 		AND (i.details_attempted_at IS NULL OR i.details_attempted_at < now()-INTERVAL '2 hours')
 		AND (i.details_checked_at IS NULL OR i.details_checked_at < now()-INTERVAL '24 hours')
-		ORDER BY i.details_attempted_at NULLS FIRST, CASE i.category WHEN 'festival' THEN 0 WHEN 'concierto' THEN 1 ELSE 2 END, i.event_start LIMIT 12`)
+		ORDER BY i.details_attempted_at NULLS FIRST, CASE i.category WHEN 'cine' THEN 0 WHEN 'festival' THEN 1 WHEN 'concierto' THEN 2 ELSE 3 END, i.event_start LIMIT 12`)
 	if err != nil {
 		return err
 	}
@@ -216,7 +216,7 @@ func enrichMusic(ctx context.Context, conn *pgxpool.Conn, client *http.Client, l
 			logger.Warn("radar event detail failed", "url", u, "error", err)
 		} else {
 			if _, err := conn.Exec(ctx, `UPDATE radar_items SET
-				category=CASE WHEN $2='' OR (category='festival' AND $2='concierto') THEN category ELSE $2 END,
+				category=CASE WHEN $2='' OR category='cine' OR (category='festival' AND $2='concierto') THEN category ELSE $2 END,
 				price_text=$3, poster_url=$4, ticket_url=$5, lineup_text=$6, details_checked_at=now() WHERE url=$1`, u, detail.Category, detail.Price, detail.Poster, detail.Ticket, detail.Lineup); err != nil {
 				return err
 			}

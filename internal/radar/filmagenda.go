@@ -69,17 +69,23 @@ type filmScreening struct {
 		Region  string `json:"region"`
 		Address string `json:"address"`
 	} `json:"theater"`
-	Showtime string `json:"showtime_local"`
-	Timezone string `json:"timezone"`
-	Version  string `json:"version"`
-	Free     *bool  `json:"free"`
-	URL      string `json:"screening_url"`
+	Showtime    string `json:"showtime_local"`
+	Timezone    string `json:"timezone"`
+	Version     string `json:"version"`
+	Free        *bool  `json:"free"`
+	URL         string `json:"screening_url"`
+	Annotations []struct {
+		Label string `json:"label_es"`
+	} `json:"annotations"`
 }
 
 type filmRecord struct {
 	Film struct {
-		ID    int64 `json:"id"`
-		Title struct {
+		ID       int64  `json:"id"`
+		Year     int    `json:"year"`
+		Runtime  int    `json:"runtime_minutes"`
+		FilmType string `json:"film_type"`
+		Title    struct {
 			Original string `json:"original"`
 			Display  string `json:"display"`
 			Spanish  string `json:"es"`
@@ -138,13 +144,39 @@ func filmScreeningItem(record filmRecord, row filmScreening, now time.Time, zone
 	if address := plainText(row.Theater.Address, 240); address != "" {
 		venue = plainText(venue+" · "+address, 400)
 	}
-	summary, price := "", ""
+	var facts []string
+	price := ""
 	switch row.Version {
 	case "vose":
-		summary = "Audio original o sin doblar; subtítulos no confirmados."
+		facts = append(facts, "Audio original o sin doblar; subtítulos no confirmados.")
 	case "dubbed":
-		summary = "Versión doblada; idioma no especificado."
+		facts = append(facts, "Versión doblada; idioma no especificado.")
 	}
+	if record.Film.Year >= 1888 && record.Film.Year <= now.Year()+2 {
+		facts = append(facts, fmt.Sprintf("Año: %d", record.Film.Year))
+	}
+	if record.Film.Runtime > 0 && record.Film.Runtime <= 600 {
+		facts = append(facts, fmt.Sprintf("Duración de referencia: %d min", record.Film.Runtime))
+	}
+	switch record.Film.FilmType {
+	case "feature":
+		facts = append(facts, "Largometraje")
+	case "short":
+		facts = append(facts, "Cortometraje")
+	case "documentary":
+		facts = append(facts, "Documental")
+	}
+	annotationCount := 0
+	seenLabels := map[string]bool{}
+	for _, note := range row.Annotations {
+		label := plainText(note.Label, 100)
+		if label != "" && !seenLabels[label] && annotationCount < 3 {
+			facts = append(facts, label)
+			seenLabels[label] = true
+			annotationCount++
+		}
+	}
+	summary := plainText(strings.Join(facts, " · "), 500)
 	if row.Free != nil && *row.Free {
 		price = "Entrada gratuita"
 	}
