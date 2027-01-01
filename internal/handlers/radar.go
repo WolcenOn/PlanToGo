@@ -161,7 +161,7 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 	// Preserve the old route, but never return articles or official publications.
 	if kind != "evento" && kind != "actividad" && kind != "ocio" && kind != "cines" && kind != "sesiones" {
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, http.StatusOK, map[string]any{"items": []radarItemResponse{}, "has_more": false, "catalogue_version": 3, "locality_search": true, "multi_province_search": true, "range_search_days": radarMaxRangeDays, "flexible_activities": true, "clm_search": true, "regional_sources": true, "source_quality": true, "cinema_search": true, "film_sessions_configured": radar.FilmAgendaConfigured()})
+		writeJSON(w, http.StatusOK, map[string]any{"items": []radarItemResponse{}, "has_more": false, "catalogue_version": 3, "locality_search": true, "multi_province_search": true, "range_search_days": radarMaxRangeDays, "flexible_activities": true, "clm_search": true, "regional_sources": true, "source_quality": true, "cinema_search": true, "film_sessions_configured": radar.FilmAgendaConfigured(), "film_session_provinces": radar.FilmAgendaProvinces()})
 		return
 	}
 	rows, err := api.db.Query(r.Context(), `WITH clock AS (
@@ -226,7 +226,7 @@ func (api *API) radarItems(w http.ResponseWriter, r *http.Request) {
 		items = items[:limit]
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "has_more": hasMore, "catalogue_version": 3, "locality_search": true, "multi_province_search": true, "range_search_days": radarMaxRangeDays, "flexible_activities": true, "clm_search": true, "regional_sources": true, "source_quality": true, "cinema_search": true, "film_sessions_configured": radar.FilmAgendaConfigured()})
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "has_more": hasMore, "catalogue_version": 3, "locality_search": true, "multi_province_search": true, "range_search_days": radarMaxRangeDays, "flexible_activities": true, "clm_search": true, "regional_sources": true, "source_quality": true, "cinema_search": true, "film_sessions_configured": radar.FilmAgendaConfigured(), "film_session_provinces": radar.FilmAgendaProvinces()})
 }
 
 func (api *API) radarSources(w http.ResponseWriter, r *http.Request) {
@@ -284,5 +284,5 @@ func (api *API) radarSources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"sources": sources, "catalogue_version": 3, "locality_search": true, "multi_province_search": true, "range_search_days": radarMaxRangeDays, "flexible_activities": true, "clm_search": true, "regional_sources": true, "source_quality": true, "cinema_search": true, "film_sessions_configured": radar.FilmAgendaConfigured()})
+	writeJSON(w, http.StatusOK, map[string]any{"sources": sources, "catalogue_version": 3, "locality_search": true, "multi_province_search": true, "range_search_days": radarMaxRangeDays, "flexible_activities": true, "clm_search": true, "regional_sources": true, "source_quality": true, "cinema_search": true, "film_sessions_configured": radar.FilmAgendaConfigured(), "film_session_provinces": radar.FilmAgendaProvinces()})
 }

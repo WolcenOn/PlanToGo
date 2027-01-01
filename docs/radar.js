@@ -14,7 +14,6 @@
     "catalunya-agenda": "https://analisi.transparenciacatalunya.cat/d/rhpv-yr4f",
     "euskadi-kulturklik": "https://opendata.euskadi.eus/catalogo/-/kulturklik-agenda-cultural/",
     "agenda-cines-andalucia": "https://www.juntadeandalucia.es/aaiicc/agendaculturaldeandalucia/espacios/cines",
-    "cines-enlaces-oficiales": "https://www.compraentradas.com/Cines",
     "filmagenda-sesiones": "https://www.filmagenda.es/partners"
   };
   let offset = 0;
@@ -23,6 +22,7 @@
   let loaded = false;
   let filters = new URLSearchParams();
   let shownItems = [];
+  let fallbackCinemas = [];
   let groupBy = "date";
   const provinceInputs = [...form.querySelectorAll('[name="selectedProvince"]')];
   const categoryInputs = [...form.querySelectorAll('[name="selectedCategory"]')];
@@ -139,7 +139,7 @@
     }
     card.append(element("p", "radar-meta", "Fuente: " + item.source + (item.last_seen_at && item.source !== "PlanToGo · enlaces oficiales de salas" ? " · Consultado: " + date(item.last_seen_at) : "")));
     if (item.source_attribution) card.append(element("p", "radar-meta", item.source_attribution + " · Selección y formato adaptados por PlanToGo."));
-    if (item.source_updated_at) card.append(element("p", "radar-meta", (item.source === "PlanToGo · enlaces oficiales de salas" ? "Enlace revisado manualmente: " : "Actualización del catálogo original: ") + date(item.source_updated_at)));
+    if (item.source_updated_at) card.append(element("p", "radar-meta", (item.source === "PlanToGo · enlaces oficiales de salas" ? "Revisión del catálogo manual: " : "Actualización del catálogo original: ") + date(item.source_updated_at)));
     if (item.summary) card.append(element("p", "radar-summary", item.summary));
     const actions = element("div", "radar-actions");
     for (const [raw, label, style] of [
@@ -180,6 +180,15 @@
       group.append(heading, cards);
       return group;
     });
+    if (fallbackCinemas.length) {
+      const group = element("section", "radar-result-group");
+      group.append(element("h3", "radar-group-title", "Cines y carteleras oficiales · sin sesiones importadas"));
+      group.append(element("p", "radar-meta", "Estas salas respetan las provincias y el municipio o lugar seleccionados. La búsqueda por película y las fechas no se aplican al directorio; confirma horarios y precios en cada cartelera."));
+      const cards = element("div", "radar-group-grid");
+      for (const item of [...fallbackCinemas].sort((a,b) => a.title.localeCompare(b.title, "es"))) cards.append(renderItem(item));
+      group.append(cards);
+      nodes.push(group);
+    }
     results.replaceChildren(...nodes);
     viewToolbar.hidden = shownItems.length === 0;
   }
@@ -202,7 +211,7 @@
         const labels = {ok: "Consultada", error: "Incidencia de actualización", empty: "Sin planes vigentes", stale: "Sin consulta reciente", pending: "Pendiente de primera consulta", configuration: "Requiere acceso a la API de FilmAgenda"};
         const row = element("li", "", item.name + " — " + (labels[item.status] || "Estado desconocido"));
         if (item.last_success_at) row.append(element("p", "radar-meta", (item.id === "cines-enlaces-oficiales" ? "Última carga del catálogo manual: " : "Última consulta correcta: ") + new Date(item.last_success_at).toLocaleString("es-ES", {timeZone: "Europe/Madrid"})));
-        if (item.source_updated_at) row.append(element("p", "radar-meta", (item.id === "cines-enlaces-oficiales" ? "Fecha de revisión de enlaces: " : "Actualización publicada: ") + new Date(item.source_updated_at).toLocaleString("es-ES", {timeZone: "Europe/Madrid"})));
+        if (item.source_updated_at) row.append(element("p", "radar-meta", (item.id === "cines-enlaces-oficiales" ? "Última revisión del catálogo manual: " : "Actualización publicada: ") + new Date(item.source_updated_at).toLocaleString("es-ES", {timeZone: "Europe/Madrid"})));
         if (item.last_attempt_at && item.status === "error") row.append(element("p", "radar-meta", "Último intento: " + new Date(item.last_attempt_at).toLocaleString("es-ES", {timeZone: "Europe/Madrid"})));
         if (data.source_quality) row.append(element("p", "radar-meta", item.events + " eventos · " + item.activities + " actividades · " + item.with_schedule + " con horario · " + item.with_price + " con precio/disponibilidad · " + item.with_tickets + " con entradas"));
         if (sourceCatalogues[item.id]) {
@@ -231,6 +240,7 @@
       }
       offset = 0;
       shownItems = [];
+      fallbackCinemas = [];
       renderResults();
     }
     const requestId = ++sequence;
@@ -269,6 +279,38 @@
       const count = shownItems.length;
       const noun = scope === "cines" ? " cines y salas" : scope === "sesiones" ? " sesiones" : " planes mostrados";
       status.textContent = count ? count + noun + (more.hidden ? "." : " · hay más resultados.") : scope === "sesiones" && !data.film_sessions_configured ? "Las sesiones automáticas de FilmAgenda están pendientes de configurar. Mientras tanto, busca Cines y salas para consultar sus carteleras oficiales." : scope === "cines" ? "No hay salas registradas con estos filtros. Amplía las provincias o consulta los directorios externos." : "No hay próximos planes con estos filtros. Prueba otras provincias, categorías o fechas, o consulta el estado de las fuentes.";
+      if (scope === "sesiones" && Array.isArray(data.film_session_provinces)) {
+        const requested = chosenProvinces.filter(Boolean);
+        const selectedProvinces = requested.length ? requested : provinceInputs.map(input => input.value);
+        const unsupported = selectedProvinces.filter(p => !data.film_session_provinces.includes(p));
+        if (unsupported.length === selectedProvinces.length || (data.film_sessions_configured && !count && unsupported.length)) {
+          const coverageMessage = unsupported.length === selectedProvinces.length
+            ? "FilmAgenda aún no ofrece sesiones en " + unsupported.join(", ") + "."
+            : "No hay sesiones importadas con estos filtros. FilmAgenda solo cubre " + data.film_session_provinces.join(", ") + ".";
+          status.textContent = coverageMessage + " Consultando las carteleras de las salas registradas…";
+          const directory = new URLSearchParams({kind: "cines", category: "cine", limit: "100"});
+          for (const key of ["province", "provinces", "region", "locality"]) {
+            if (params.has(key)) directory.set(key, params.get(key));
+          }
+          // No film-title/date filters on a directory of flexible venues.
+          try {
+            const response = await fetch(apiBase + "/api/v1/radar/items?" + directory, {signal: activeRequest.signal, cache: "no-store"});
+            if (requestId !== sequence) return;
+            if (!response.ok) throw Error("Directorio no disponible");
+            const directoryData = await response.json();
+            if (requestId !== sequence) return;
+            if (directoryData.catalogue_version !== 3 || !directoryData.cinema_search) throw Error("Directorio no disponible");
+            fallbackCinemas = (Array.isArray(directoryData.items) ? directoryData.items : []).filter(item => item.cinema_venue && item.kind === "actividad" && !item.event_start && (item.venue || item.municipality));
+            status.textContent = coverageMessage + " " + (fallbackCinemas.length ? fallbackCinemas.length + " cines y salas con ficha; consulta sus carteleras." + (directoryData.has_more ? " Para ver más salas, selecciona Cines y salas." : "") : "No hay salas registradas con estos filtros.");
+            renderResults();
+          } catch (error) {
+            if (error.name === "AbortError" || requestId !== sequence) return;
+            status.textContent = coverageMessage + " El directorio no está disponible en este momento.";
+          }
+        } else if (!requested.length || unsupported.length) {
+          status.textContent += " Cobertura de sesiones automáticas limitada a: " + data.film_session_provinces.join(", ") + ". Para otras provincias, selecciona Cines y salas.";
+        }
+      }
     } catch (error) {
       if (error.name === "AbortError" || requestId !== sequence) return;
       status.textContent = error.message || "El catálogo cultural no está disponible. Inténtalo más tarde.";
